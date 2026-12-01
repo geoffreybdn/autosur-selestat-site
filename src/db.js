@@ -89,7 +89,6 @@ export function tx(fn) {
 }
 
 const DEFAULT_SCHEDULE = {
-  selestat: { week: [['08:00', '12:00'], ['14:00', '18:00']], sat: [['08:00', '12:00']], lanes: 1 },
   colmar: { week: [['07:45', '12:00'], ['13:30', '18:30']], sat: [['08:00', '12:30']], lanes: 2 },
 };
 
@@ -107,7 +106,7 @@ if (!db.prepare('SELECT COUNT(*) AS n FROM centers').get().n) {
     const insC = db.prepare('INSERT INTO centers (id, lanes) VALUES (?, ?)');
     const insS = db.prepare('INSERT INTO schedule (center_id, weekday, start_time, end_time) VALUES (?, ?, ?, ?)');
     for (const c of centerList) {
-      const d = DEFAULT_SCHEDULE[c.id] || DEFAULT_SCHEDULE.selestat;
+      const d = DEFAULT_SCHEDULE[c.id] || DEFAULT_SCHEDULE.colmar;
       insC.run(c.id, d.lanes);
       for (let wd = 1; wd <= 5; wd++) for (const [a, b] of d.week) insS.run(c.id, wd, a, b);
       for (const [a, b] of d.sat) insS.run(c.id, 6, a, b);

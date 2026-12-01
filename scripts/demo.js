@@ -38,5 +38,5 @@ for (let i = -5; i <= 16; i++) {
 }
 // Une fermeture d'exemple
 const ferme = addDays(now.date, 9);
-db.prepare("INSERT INTO closures (center_id, date_from, date_to, start_time, end_time, reason) VALUES ('selestat', ?, ?, '13:30', '18:00', 'Maintenance banc de freinage')").run(ferme, ferme);
+db.prepare("INSERT INTO closures (center_id, date_from, date_to, start_time, end_time, reason) VALUES ('colmar', ?, ?, '13:30', '18:00', 'Maintenance banc de freinage')").run(ferme, ferme);
 console.log(`${n} rendez-vous de démonstration créés.`);

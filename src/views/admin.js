@@ -242,7 +242,7 @@ export function bookingFormPage({ session, url, b, services, error, isNew }) {
   const body = `
 <header class="page-head">
   <div>
-    <p class="muted"><a href="/admin/agenda?centre=${esc(b.center_id || 'selestat')}${b.date ? `&semaine=${b.date}` : ''}">${icon('chevronL', 'ic ic-sm')} Agenda</a></p>
+    <p class="muted"><a href="/admin/agenda?centre=${esc(b.center_id || centerList[0].id)}${b.date ? `&semaine=${b.date}` : ''}">${icon('chevronL', 'ic ic-sm')} Agenda</a></p>
     <h1>${isNew ? 'Nouveau rendez-vous' : `Rendez-vous ${esc(b.ref)}`}</h1>
     ${isNew ? '' : `<p class="muted">${statusBadge(b.status)} · créé le ${esc(new Date(b.created_at + 'Z').toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }))} · ${b.source === 'admin' ? 'saisi par le centre' : 'réservé en ligne'}</p>`}
   </div>
@@ -276,7 +276,7 @@ ${error ? `<div class="flash flash-err" role="alert">${icon('alert')} ${esc(erro
   </div>
   <div class="form-actions">
     <button class="btn btn-primary" type="submit">${isNew ? 'Créer le rendez-vous' : 'Enregistrer'}</button>
-    <a class="btn" href="/admin/agenda?centre=${esc(b.center_id || 'selestat')}">Retour</a>
+    <a class="btn" href="/admin/agenda?centre=${esc(b.center_id || centerList[0].id)}">Retour</a>
   </div>
 </form>
 ${isNew ? '' : `<form method="post" action="/admin/rdv/${b.id}/supprimer" class="danger-zone" data-confirm="Supprimer définitivement ce rendez-vous ? Préférez le statut « Annulé » pour garder une trace.">

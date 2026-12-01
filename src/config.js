@@ -3,12 +3,12 @@
 // Les horaires, tarifs et capacités se gèrent depuis l'espace admin (/admin).
 
 export const site = {
-  name: 'Idéal CT',
-  shortName: 'Idéal CT 67 · 68',
+  name: 'Idéal CT 68',
+  shortName: 'Idéal CT 68 · Colmar',
   // Logo du client (récupéré sur controletechnique-colmar.fr) — remplacer par un fichier HD si disponible
   logo: '/assets/img/logo-ideal-ct.jpg',
-  // Note Google du centre de Sélestat — à mettre à jour de temps en temps
-  googleRating: { value: '4,5', count: 229, label: 'à Sélestat', url: 'https://www.google.com/maps/search/?api=1&query=AUTOSUR+Contr%C3%B4le+Technique+S%C3%A9lestat' },
+  // Note Google : { value: '4,8', count: 120, label: 'à Colmar', url: 'https://…' } — laisser null tant qu'elle n'est pas renseignée
+  googleRating: null,
   baseUrl: (process.env.BASE_URL
     || (process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`)
     || 'http://localhost:3000').replace(/\/$/, ''),
@@ -24,7 +24,6 @@ export const site = {
     address: '22 rue de la Fecht, 68000 Colmar',
     director: 'À COMPLÉTER',
     host: 'Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723, États-Unis',
-    selestatCompany: 'IDEAL CT 67 (à confirmer) — SIRET à compléter',
   },
 };
 
@@ -54,32 +53,6 @@ export const centers = {
       'Idéal CT 68 est un centre de contrôle technique indépendant installé rue de la Fecht à Colmar. ' +
       'L’équipe contrôle voitures, utilitaires légers, camping-cars et véhicules de collection, et prend le temps ' +
       'd’expliquer chaque point du procès-verbal. Clients de Wintzenheim, Munster, Kaysersberg ou Rouffach : vous êtes à quelques minutes.',
-  },
-  selestat: {
-    id: 'selestat',
-    slug: 'controle-technique-selestat',
-    name: 'Idéal CT 67 – Sélestat',
-    city: 'Sélestat',
-    department: 'Bas-Rhin',
-    street: '5 rue Westrich',
-    zip: '67600',
-    phone: '03 88 82 70 40',
-    phoneIntl: '+33388827040',
-    email: 'idealct67@gmail.com',
-    agrement: 'À COMPLÉTER',
-    network: 'Autosur',
-    formerName: 'Securitest',
-    geo: { lat: 48.2510, lng: 7.4610 }, // À VÉRIFIER sur Google Maps
-    landmark: 'à côté du restaurant Le Royaume des Cigognes',
-    access:
-      'Rue Westrich, à côté du restaurant Le Royaume des Cigognes, près de la D1083. Parking clients devant le centre.',
-    areaServed: [
-      'Sélestat', 'Châtenois', 'Scherwiller', 'Kintzheim', 'Ebersheim', 'Muttersholtz',
-      'Dambach-la-Ville', 'Marckolsheim', 'Sundhouse', 'Benfeld', 'Villé', 'Orschwiller',
-    ],
-    intro:
-      'Notre centre de Sélestat (enseigne Autosur, anciennement Securitest), rue Westrich, accueille les automobilistes du Centre-Alsace, ' +
-      'du Ried et du Val de Villé, avec ou sans rendez-vous. Même équipe et même exigence qu’à Colmar.',
   },
 };
 

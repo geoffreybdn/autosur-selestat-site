@@ -109,7 +109,7 @@ function centerCard(c) {
   </article>`;
 }
 
-const ctaBand = (title = 'Votre contrôle technique, sans attendre', sub = 'Choisissez votre centre et votre créneau en ligne. Confirmation immédiate, annulation possible jusqu’à la veille.') => `
+const ctaBand = (title = 'Votre contrôle technique, sans attendre', sub = 'Choisissez votre créneau en ligne. Confirmation immédiate, annulation possible jusqu’à la veille.') => `
 <section class="cta-band">
   <div class="wrap cta-band-in">
     <div><h2>${title}</h2><p>${sub}</p></div>
@@ -151,9 +151,9 @@ export function homePage() {
 <section class="hero">
   <div class="wrap hero-grid">
     <div class="hero-text">
-      <p class="eyebrow">Idéal CT 68 · Idéal CT 67</p>
-      <h1>Contrôle technique à <span class="hl">Colmar</span> et <span class="hl">Sélestat</span></h1>
-      <p class="lead">Voitures, utilitaires, camping-cars, hybrides et électriques. Réservez votre créneau en ligne en deux minutes, payez sur place.</p>
+      <p class="eyebrow">Idéal CT 68 · 22 rue de la Fecht</p>
+      <h1>Votre contrôle technique à <span class="hl">Colmar</span></h1>
+      <p class="lead">Voitures, utilitaires, camping-cars, hybrides et électriques. Un centre indépendant, des contrôleurs qui prennent le temps d’expliquer. Réservez en ligne en deux minutes, payez sur place.</p>
       <ul class="hero-points">
         <li>${icon('check')} À partir de <strong>${from}</strong> TTC</li>
         <li>${icon('check')} Procès-verbal remis et expliqué sur place</li>
@@ -163,12 +163,12 @@ export function homePage() {
     </div>
     <form class="quickbook" action="/rendez-vous" method="get">
       <h2>Réserver un créneau</h2>
-      <fieldset>
+      ${centerList.length > 1 ? `<fieldset>
         <legend>Centre</legend>
         <div class="seg">
           ${centerList.map((c, i) => `<label><input type="radio" name="centre" value="${c.id}"${i === 0 ? ' checked' : ''}><span><strong>${esc(c.city)}</strong><small data-next="${c.id}">&nbsp;</small></span></label>`).join('')}
         </div>
-      </fieldset>
+      </fieldset>` : `<input type="hidden" name="centre" value="${centerList[0].id}"><p class="next-slot" data-next="${centerList[0].id}"><span class="muted">Prochain créneau libre…</span></p>`}
       <label class="field">
         <span>Véhicule</span>
         <select name="prestation">
@@ -193,10 +193,16 @@ export function homePage() {
 <section class="section">
   <div class="wrap">
     <div class="section-head">
-      <h2>Nos deux centres de contrôle technique</h2>
-      <p>Rue de la Fecht à Colmar et rue Westrich à Sélestat (enseigne Autosur, ex-Securitest) : nos deux centres couvrent le Centre-Alsace, de la vallée de Munster au Ried. Même équipe, mêmes tarifs, même exigence.</p>
+      <h2>Le centre Idéal CT 68 à Colmar</h2>
+      <p>Installé rue de la Fecht, à l’ouest de Colmar, notre atelier accueille les automobilistes de Colmar, de la vallée de Munster, du vignoble et de la plaine, avec ou sans rendez-vous.</p>
     </div>
-    <div class="centers-grid">${centerList.map(centerCard).join('')}</div>
+    <div class="centers-grid">${centerList.map(centerCard).join('')}
+      <div class="note-card">
+        <h3>${icon('pin')} Communes proches</h3>
+        <ul class="tags">${centerList[0].areaServed.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
+        <p class="small muted" style="margin-top:16px">Voir aussi : <a href="/controle-technique-kaysersberg-vignoble-rouffach-wintzenheim">Wintzenheim, Kaysersberg, Rouffach</a> · <a href="/controle-technique-orbey-sainte-croix-en-plaine-eguisheim-munster">Munster, Orbey, Eguisheim, Sainte-Croix-en-Plaine</a></p>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -204,7 +210,7 @@ export function homePage() {
   <div class="wrap split">
     <div>
       <h2>Tarifs affichés, sans surprise</h2>
-      <p>Le prix annoncé est celui que vous payez. Il est identique dans nos deux centres, que vous réserviez en ligne, par téléphone ou que vous passiez sans rendez-vous.</p>
+      <p>Le prix annoncé est celui que vous payez. Il est le même que vous réserviez en ligne, par téléphone ou que vous passiez sans rendez-vous.</p>
       <p>La contre-visite est facturée ${euros(services.find((s) => s.id === 'contre-visite')?.price_cents ?? 2500)} lorsqu’elle porte sur un contrôle réalisé chez nous.</p>
       <p><a class="link-arrow" href="/tarifs">Détail des tarifs ${icon('arrow')}</a></p>
     </div>
@@ -218,7 +224,7 @@ export function homePage() {
       <h2>Comment se passe votre contrôle ?</h2>
     </div>
     <ol class="steps">
-      <li><span class="step-n">01</span><h3>Vous réservez</h3><p>Choisissez le centre, le type de véhicule et l’heure qui vous arrange. La confirmation s’affiche immédiatement.</p></li>
+      <li><span class="step-n">01</span><h3>Vous réservez</h3><p>Choisissez le type de véhicule et l’heure qui vous arrange. La confirmation s’affiche immédiatement.</p></li>
       <li><span class="step-n">02</span><h3>Vous déposez le véhicule</h3><p>Présentez-vous 5 minutes avant avec la carte grise originale. Le contrôleur vérifie plus de 130 points répartis en 9 fonctions.</p></li>
       <li><span class="step-n">03</span><h3>On vous explique le résultat</h3><p>Le procès-verbal vous est remis et commenté. En cas de défaillance majeure, vous avez 2 mois pour la contre-visite.</p></li>
     </ol>
@@ -230,7 +236,7 @@ export function homePage() {
     <div>
       <h2>Contrôle technique obligatoire : les échéances à connaître</h2>
       <p>Une voiture particulière passe son <strong>premier contrôle technique</strong> dans les 6 mois précédant ses 4 ans, puis <strong>tous les 2 ans</strong>. Les véhicules de collection sont contrôlés tous les 5 ans.</p>
-      <p>Avant la vente d’un véhicule d’occasion, le procès-verbal remis à l’acheteur doit avoir moins de 6 mois. Pensez-y si vous mettez votre voiture en vente à Sélestat, Colmar ou ailleurs en Alsace.</p>
+      <p>Avant la vente d’un véhicule d’occasion, le procès-verbal remis à l’acheteur doit avoir moins de 6 mois. Pensez-y si vous mettez votre voiture en vente à Colmar ou ailleurs en Alsace.</p>
       <p><a class="link-arrow" href="/controle-technique">Tout savoir sur le déroulement du contrôle ${icon('arrow')}</a></p>
     </div>
     <div class="note-card">
@@ -255,8 +261,8 @@ export function homePage() {
 ${ctaBand()}`;
 
   return layout({
-    title: `Contrôle technique Colmar & Sélestat – Idéal CT | RDV en ligne`,
-    description: `Idéal CT : contrôle technique à Colmar (22 rue de la Fecht) et Sélestat (5 rue Westrich, Autosur ex-Securitest). Voitures, utilitaires, camping-cars, hybrides. Avec ou sans RDV, dès ${from}.`,
+    title: `Contrôle technique Colmar – Idéal CT 68 | RDV en ligne dès ${from}`,
+    description: `Idéal CT 68, contrôle technique à Colmar (22 rue de la Fecht) : voitures, utilitaires, camping-cars, hybrides. Avec ou sans rendez-vous, réservation en ligne, dès ${from}. Proche Wintzenheim, Munster, Kaysersberg.`,
     path: '/',
     body,
     jsonld: [orgLd(), ...centerList.map(businessLd), faqLd(FAQ.slice(0, 5))],
@@ -276,8 +282,8 @@ export function centerPage(id) {
     [`Où se garer au centre de ${c.city} ?`, c.access],
     ...(c.formerName ? [[`Le centre ${c.formerName} de ${c.city} existe-t-il toujours ?`,
       `Oui : l’ancien centre ${c.formerName} du ${c.street} est devenu Autosur, exploité par Idéal CT. Même adresse, même équipe et même numéro de téléphone (${c.phone}).`]] : []),
-    ['Puis-je faire la contre-visite dans l’autre centre ?',
-      `Oui. Une contre-visite peut être réalisée à ${other.city} si le premier contrôle a été fait à ${c.city}, et inversement, à condition de présenter le procès-verbal.`],
+    ['Mon premier contrôle a été fait ailleurs, puis-je faire la contre-visite chez vous ?',
+      'Oui, à condition de présenter le procès-verbal du contrôle initial et de venir dans le délai de 2 mois. Appelez-nous pour connaître le tarif dans ce cas.'],
   ];
   const body = `
 <section class="page-hero">
@@ -336,7 +342,7 @@ export function centerPage(id) {
   <div class="wrap narrow">
     <h2>Questions sur notre centre de ${esc(c.city)}</h2>
     ${faqList(localFaq)}
-    <p class="muted">Vous êtes plutôt du côté de ${esc(other.city)} ? Consultez notre <a href="/${other.slug}">centre de contrôle technique de ${esc(other.city)}</a>.</p>
+${other ? `<p class="muted">Vous êtes plutôt du côté de ${esc(other.city)} ? Consultez notre <a href="/${other.slug}">centre de ${esc(other.city)}</a>.</p>` : `<p class="muted">Vous venez des environs ? <a href="/controle-technique-kaysersberg-vignoble-rouffach-wintzenheim">Wintzenheim, Kaysersberg, Rouffach</a> · <a href="/controle-technique-orbey-sainte-croix-en-plaine-eguisheim-munster">Munster, Orbey, Eguisheim</a></p>`}
   </div>
 </section>
 ${ctaBand(`Réservez votre contrôle technique à ${esc(c.city)}`)}`;
@@ -358,7 +364,7 @@ export function pricesPage() {
 <section class="page-hero page-hero-slim">
   <div class="wrap">
     <h1>Tarifs du contrôle technique</h1>
-    <p class="lead">Mêmes prix à Sélestat et à Colmar. Tarifs TTC, payables au centre à l’issue du contrôle.</p>
+    <p class="lead">Tarifs TTC du centre Idéal CT 68 à Colmar, payables sur place à l’issue du contrôle.</p>
   </div>
 </section>
 <section class="section">
@@ -392,8 +398,8 @@ export function pricesPage() {
 </section>
 ${ctaBand()}`;
   return layout({
-    title: `Prix du contrôle technique à Sélestat et Colmar – dès ${euros(minPrice())}`,
-    description: `Tarifs TTC du contrôle technique : voiture ${euros(services.find((s) => s.id === 'vl')?.price_cents ?? minPrice())}, hybride, utilitaire, camping-car, collection et contre-visite. Mêmes prix à Sélestat et Colmar.`,
+    title: `Prix du contrôle technique à Colmar – dès ${euros(minPrice())} | Idéal CT 68`,
+    description: `Tarifs TTC du contrôle technique : voiture ${euros(services.find((s) => s.id === 'vl')?.price_cents ?? minPrice())}, hybride, utilitaire, camping-car, collection et contre-visite. Centre Idéal CT 68 à Colmar.`,
     path: '/tarifs',
     crumbs: [['/tarifs', 'Tarifs']],
     body,
@@ -451,7 +457,7 @@ export function guidePage() {
 ${ctaBand()}`;
   return layout({
     title: 'Contrôle technique voiture : périodicité, points de contrôle et défaillances',
-    description: 'Quand faire le contrôle technique, les 9 fonctions contrôlées, défaillances mineures, majeures et critiques, préparation du véhicule. Centres à Sélestat et Colmar.',
+    description: 'Quand faire le contrôle technique, les 9 fonctions contrôlées, défaillances mineures, majeures et critiques, préparation du véhicule. Centre Idéal CT 68 à Colmar.',
     path: '/controle-technique',
     crumbs: [['/controle-technique', 'Le contrôle technique']],
     body,
@@ -465,7 +471,7 @@ export function recheckPage() {
   const body = `
 <section class="page-hero page-hero-slim">
   <div class="wrap">
-    <h1>Contre-visite à Sélestat et Colmar</h1>
+    <h1>Contre-visite à Colmar</h1>
     <p class="lead">Votre véhicule présente une défaillance majeure ou critique ? Faites la contre-visite dans les 2 mois${cv ? `, pour ${euros(cv.price_cents)} TTC` : ''}.</p>
   </div>
 </section>
@@ -492,8 +498,8 @@ export function recheckPage() {
   </div>
 </section>`;
   return layout({
-    title: 'Contre-visite contrôle technique Sélestat et Colmar – délai 2 mois',
-    description: 'Contre-visite après un contrôle technique : délai de 2 mois, points revérifiés, documents à apporter, tarif. Réservez en ligne à Sélestat ou Colmar.',
+    title: 'Contre-visite contrôle technique Colmar – délai 2 mois | Idéal CT 68',
+    description: 'Contre-visite après un contrôle technique : délai de 2 mois, points revérifiés, documents à apporter, tarif. Réservez en ligne chez Idéal CT 68 à Colmar.',
     path: '/contre-visite',
     crumbs: [['/contre-visite', 'Contre-visite']],
     body,
@@ -505,7 +511,7 @@ export function faqPage() {
   const body = `
 <section class="page-hero page-hero-slim">
   <div class="wrap"><h1>Questions fréquentes sur le contrôle technique</h1>
-  <p class="lead">Vous ne trouvez pas la réponse ? Appelez directement le centre de ${centerList.map((c) => `<a href="tel:${c.phoneIntl}">${esc(c.city)}</a>`).join(' ou de ')}.</p></div>
+  <p class="lead">Vous ne trouvez pas la réponse ? Appelez-nous au ${centerList.map((c) => `<a href="tel:${c.phoneIntl}">${esc(c.phone)}</a>`).join(' ou ')}.</p></div>
 </section>
 <section class="section"><div class="wrap narrow">${faqList(FAQ)}</div></section>
 ${ctaBand()}`;
@@ -550,8 +556,8 @@ export function contactPage() {
   </div>
 </section>`;
   return layout({
-    title: 'Contact – Contrôle technique Sélestat et Colmar',
-    description: `Adresses, téléphones et horaires de nos centres de contrôle technique à Sélestat (${centers.selestat.phone}) et Colmar (${centers.colmar.phone}).`,
+    title: 'Contact et accès – Idéal CT 68, contrôle technique Colmar',
+    description: `Adresse, téléphones et horaires d’Idéal CT 68 : 22 rue de la Fecht, 68000 Colmar – ${centers.colmar.phone} / ${centers.colmar.mobile}.`,
     path: '/contact',
     crumbs: [['/contact', 'Contact']],
     body,
@@ -565,7 +571,7 @@ export function legalPage() {
 <section class="page-hero page-hero-slim"><div class="wrap"><h1>Mentions légales et confidentialité</h1></div></section>
 <section class="section"><div class="wrap prose">
   <h2>Éditeur du site</h2>
-  <p>${esc(l.company)}, au capital de ${esc(l.capital)}<br>${esc(l.address)}<br>SIRET ${esc(l.siret)} – ${esc(l.rcs)}<br>Centre de Sélestat : ${esc(l.selestatCompany)}<br>Directeur de la publication : ${esc(l.director)}<br>Contact : <a href="mailto:${site.email}">${esc(site.email)}</a></p>
+  <p>${esc(l.company)}, au capital de ${esc(l.capital)}<br>${esc(l.address)}<br>SIRET ${esc(l.siret)} – ${esc(l.rcs)}<br>Directeur de la publication : ${esc(l.director)}<br>Contact : <a href="mailto:${site.email}">${esc(site.email)}</a></p>
   <h2>Agréments</h2>
   <p>${centerList.map((c) => `${esc(c.name)} : agrément préfectoral n° ${esc(c.agrement)}`).join('<br>')}</p>
   <h2>Hébergement</h2>
@@ -578,7 +584,7 @@ export function legalPage() {
 </div></section>`;
   return layout({
     title: 'Mentions légales – Idéal CT',
-    description: 'Mentions légales, agréments et politique de confidentialité du site Idéal CT, contrôle technique à Colmar et Sélestat.',
+    description: 'Mentions légales, agréments et politique de confidentialité du site Idéal CT, contrôle technique à Colmar.',
     path: '/mentions-legales',
     crumbs: [['/mentions-legales', 'Mentions légales']],
     body,
@@ -603,7 +609,7 @@ export function notFoundPage() {
 // ---------------------------------------------------------------- Prise de RDV
 export function bookingPage(query) {
   const services = listServices();
-  const preCenter = centers[query.get('centre')] ? query.get('centre') : '';
+  const preCenter = centerList.length === 1 ? centerList[0].id : centers[query.get('centre')] ? query.get('centre') : '';
   const preService = services.some((s) => s.id === query.get('prestation')) ? query.get('prestation') : '';
   const data = {
     centers: centerList.map((c) => ({ id: c.id, city: c.city, street: c.street, zip: c.zip, phone: c.phone })),
@@ -615,22 +621,22 @@ export function bookingPage(query) {
 <section class="page-hero page-hero-slim page-hero-booking">
   <div class="wrap">
     <h1>Prendre rendez-vous pour un contrôle technique</h1>
-    <p class="lead">Quatre étapes, aucune carte bancaire demandée. Vous réglez au centre après le contrôle.</p>
+    <p class="lead">${centerList.length > 1 ? 'Quatre' : 'Trois'} étapes, aucune carte bancaire demandée. Vous réglez au centre après le contrôle.</p>
   </div>
 </section>
 <section class="section section-booking">
   <div class="wrap booking">
     <form id="booking" class="booking-main" novalidate>
-      <fieldset class="bstep" id="step-centre">
+      <fieldset class="bstep" id="step-centre"${centerList.length > 1 ? '' : ' hidden'}>
         <legend><span class="bstep-n">1</span> Centre</legend>
         <div class="choice-grid">
-          ${centerList.map((c) => `<label class="choice"><input type="radio" name="centre" value="${c.id}"${preCenter === c.id ? ' checked' : ''} required>
+          ${centerList.map((c) => `<label class="choice"><input type="radio" name="centre" value="${c.id}"${preCenter === c.id || centerList.length === 1 ? ' checked' : ''} required>
             <span class="choice-body"><strong>${esc(c.city)}</strong><small>${esc(c.street)}, ${esc(c.zip)}</small></span></label>`).join('')}
         </div>
       </fieldset>
 
       <fieldset class="bstep" id="step-service">
-        <legend><span class="bstep-n">2</span> Type de véhicule</legend>
+        <legend><span class="bstep-n">${centerList.length > 1 ? 2 : 1}</span> Type de véhicule</legend>
         <div class="choice-list">
           ${services.map((s) => `<label class="choice choice-row"><input type="radio" name="prestation" value="${s.id}"${preService === s.id ? ' checked' : ''} required>
             <span class="choice-body"><strong>${esc(s.name)}</strong><small>${esc(s.description)}</small></span>
@@ -639,7 +645,7 @@ export function bookingPage(query) {
       </fieldset>
 
       <fieldset class="bstep" id="step-date" disabled>
-        <legend><span class="bstep-n">3</span> Date et heure</legend>
+        <legend><span class="bstep-n">${centerList.length > 1 ? 3 : 2}</span> Date et heure</legend>
         <p class="bstep-hint" id="date-hint">Choisissez d’abord un centre et un type de véhicule.</p>
         <div class="datepick">
           <div class="cal" id="cal" aria-live="polite"></div>
@@ -648,7 +654,7 @@ export function bookingPage(query) {
       </fieldset>
 
       <fieldset class="bstep" id="step-info" disabled>
-        <legend><span class="bstep-n">4</span> Vos coordonnées</legend>
+        <legend><span class="bstep-n">${centerList.length > 1 ? 4 : 3}</span> Vos coordonnées</legend>
         <div class="form-grid">
           <label class="field"><span>Prénom</span><input name="first_name" autocomplete="given-name" required maxlength="60"></label>
           <label class="field"><span>Nom</span><input name="last_name" autocomplete="family-name" required maxlength="60"></label>
@@ -669,7 +675,7 @@ export function bookingPage(query) {
       <div class="summary" id="summary">
         <h2>Votre rendez-vous</h2>
         <dl>
-          <div><dt>Centre</dt><dd data-sum="centre">—</dd></div>
+          <div${centerList.length > 1 ? '' : ' hidden'}><dt>Centre</dt><dd data-sum="centre">—</dd></div>
           <div><dt>Véhicule</dt><dd data-sum="prestation">—</dd></div>
           <div><dt>Date</dt><dd data-sum="date">—</dd></div>
           <div><dt>Heure</dt><dd data-sum="time">—</dd></div>
@@ -685,8 +691,8 @@ export function bookingPage(query) {
 <script type="application/json" id="booking-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>
 <script src="/assets/js/booking.js" defer></script>`;
   return layout({
-    title: 'Prendre rendez-vous – Contrôle technique Sélestat et Colmar',
-    description: 'Réservez votre contrôle technique en ligne à Sélestat ou Colmar : choix du créneau en temps réel, confirmation immédiate, paiement au centre.',
+    title: 'Prendre rendez-vous – Contrôle technique Colmar | Idéal CT 68',
+    description: 'Réservez votre contrôle technique en ligne à Colmar : choix du créneau en temps réel, confirmation immédiate, paiement au centre.',
     path: '/rendez-vous',
     crumbs: [['/rendez-vous', 'Prendre rendez-vous']],
     body,

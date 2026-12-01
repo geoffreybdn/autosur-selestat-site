@@ -4,8 +4,7 @@ import { icon, logoMark } from './icons.js';
 import { hoursSummary } from '../slots.js';
 
 const NAV = [
-  ['/controle-technique-colmar', 'Colmar'],
-  ['/controle-technique-selestat', 'Sélestat'],
+  ['/controle-technique-colmar', 'Le centre'],
   ['/tarifs', 'Tarifs'],
   ['/controle-technique', 'Le contrôle'],
   ['/contre-visite', 'Contre-visite'],
@@ -60,15 +59,15 @@ ${ld.map((o) => `<script type="application/ld+json">${JSON.stringify(o).replace(
 <a class="skip" href="#contenu">Aller au contenu</a>
 <div class="topbar">
   <div class="wrap topbar-in">
-    <span class="topbar-note">${icon('shield')} Centres agréés à Colmar et Sélestat · avec ou sans rendez-vous${site.googleRating ? ` · <a href="${site.googleRating.url}" target="_blank" rel="noopener">★ ${site.googleRating.value}/5 sur Google ${site.googleRating.label}</a>` : ''}</span>
+    <span class="topbar-note">${icon('shield')} Centre agréé à Colmar · avec ou sans rendez-vous${site.googleRating ? ` · <a href="${site.googleRating.url}" target="_blank" rel="noopener">★ ${site.googleRating.value}/5 sur Google ${site.googleRating.label}</a>` : ''}</span>
     <span class="topbar-phones">
-      ${centerList.map((c) => `<a href="tel:${c.phoneIntl}">${icon('phone')}<span>${esc(c.city)}</span> <strong>${esc(c.phone)}</strong></a>`).join('')}
+      ${centerList.map((c) => `<a href="tel:${c.phoneIntl}">${icon('phone')}<strong>${esc(c.phone)}</strong></a>${c.mobile ? `<a href="tel:${c.mobileIntl}">${icon('phone')}<strong>${esc(c.mobile)}</strong></a>` : ''}`).join('')}
     </span>
   </div>
 </div>
 <header class="header">
   <div class="wrap header-in">
-    <a class="brand" href="/" aria-label="${esc(site.name)} Sélestat et Colmar — accueil">${brand()}</a>
+    <a class="brand" href="/" aria-label="${esc(site.name)}, contrôle technique à Colmar — accueil">${brand()}</a>
     <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav">${icon('menu')}<span class="sr">Menu</span></button>
     <nav id="nav" class="nav" aria-label="Navigation principale">
       ${NAV.map(([u, n]) => `<a href="${u}"${path === u ? ' aria-current="page"' : ''}>${n}</a>`).join('')}
@@ -83,7 +82,7 @@ ${body}
 </main>
 ${footer()}
 <div class="mobilebar" role="navigation" aria-label="Actions rapides">
-  ${centerList.map((c) => `<a href="tel:${c.phoneIntl}">${icon('phone')}${esc(c.city)}</a>`).join('')}
+  ${centerList.map((c) => `<a href="tel:${c.phoneIntl}">${icon('phone')}Fixe</a>${c.mobile ? `<a href="tel:${c.mobileIntl}">${icon('phone')}Portable</a>` : ''}`).join('')}
   <a class="mb-cta" href="/rendez-vous">${icon('calendar')}Rendez-vous</a>
 </div>
 <script src="/assets/js/site.js?v=${ASSET_V}" defer></script>
@@ -98,7 +97,7 @@ function footer() {
   <div class="wrap footer-grid">
     <div class="footer-brand">
       <a class="brand brand-inv" href="/">${brand(true)}</a>
-      <p>Idéal CT 68 à Colmar et Idéal CT 67 à Sélestat (enseigne Autosur, ex-Securitest) : contrôle technique des voitures, utilitaires, camping-cars, hybrides, électriques et véhicules de collection.</p>
+      <p>Centre de contrôle technique indépendant, 22 rue de la Fecht à Colmar. Voitures, utilitaires, camping-cars, hybrides, électriques et véhicules de collection, pour tout le secteur de Colmar et de la vallée de Munster.</p>
       <a class="btn btn-primary" href="/rendez-vous">Réserver un créneau</a>
     </div>
     ${centerList.map((c) => `
@@ -106,7 +105,7 @@ function footer() {
       <h2><a href="/${c.slug}" itemprop="url">${esc(c.name)}</a></h2>
       <meta itemprop="name" content="${esc(site.name)} – ${esc(c.city)}">
       <p itemprop="address" itemscope itemtype="https://schema.org/PostalAddress"><span itemprop="streetAddress">${esc(c.street)}</span><br><span itemprop="postalCode">${esc(c.zip)}</span> <span itemprop="addressLocality">${esc(c.city)}</span></p>
-      <p><a href="tel:${c.phoneIntl}" itemprop="telephone">${esc(c.phone)}</a></p>
+      <p><a href="tel:${c.phoneIntl}" itemprop="telephone">${esc(c.phone)}</a>${c.mobile ? `<br><a href="tel:${c.mobileIntl}">${esc(c.mobile)}</a>` : ''}<br><a href="mailto:${c.email}">${esc(c.email)}</a></p>
       <dl class="footer-hours">${hoursSummary(c.id).map((h) => `<div><dt>${esc(h.days)}</dt><dd>${esc(h.hours)}</dd></div>`).join('')}</dl>
     </div>`).join('')}
     <div class="footer-col">
@@ -133,5 +132,5 @@ function footer() {
 /** Logo officiel si fourni dans config.js, sinon nom en texte (pas d'imitation du logo de la marque). */
 export function brand(inv = false) {
   if (site.logo) return `<img class="brand-logo${inv ? ' brand-logo-inv' : ''}" src="${esc(site.logo)}" alt="${esc(site.name)} – contrôle technique automobile" width="88" height="58">`;
-  return `${logoMark()}<span class="brand-txt"><strong>Idéal CT</strong><span>Contrôle technique · Colmar &amp; Sélestat</span></span>`;
+  return `${logoMark()}<span class="brand-txt"><strong>Idéal CT</strong><span>Contrôle technique · Colmar</span></span>`;
 }
