@@ -43,6 +43,8 @@ export async function handler(req, res) {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     let { pathname } = url;
+    // Ancienne adresse de démonstration → nouvelle adresse
+    if (req.headers.host === 'autosur-selestat-site.vercel.app') return redirect(res, `https://ideal-ct-colmar.vercel.app${req.url}`, 301);
 
     if (pathname.startsWith('/assets/') && (req.method === 'GET' || req.method === 'HEAD')) {
       if (await serveStatic(req, res, pathname)) return;

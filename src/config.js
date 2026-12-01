@@ -42,6 +42,7 @@ export const centers = {
     mobileIntl: '+33698261223',
     email: 'idealct68@gmail.com',
     agrement: 'À COMPLÉTER',
+    photo: 'facade',
     geo: { lat: 48.0805, lng: 7.3405 }, // À VÉRIFIER sur Google Maps
     access:
       'Rue de la Fecht, à l’ouest de Colmar, accès rapide depuis la route de Munster et la rocade. Parking clients devant l’atelier.',

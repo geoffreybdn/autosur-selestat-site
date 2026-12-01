@@ -441,3 +441,38 @@ select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmln
 .topbar-note a:hover { text-decoration: underline; }
 .nav a { white-space: nowrap; }
 [hidden] { display: none !important; }
+
+/* Photos */
+picture { display: block; }
+picture img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.center-photo { margin: -28px -28px 4px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.info-photo { margin: -26px -26px 18px; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+.info-card { overflow: hidden; }
+.section-dark { background: var(--ink); color: #c9ced6; }
+.section-dark h2 { color: #fff; }
+.section-dark .section-head p { color: #c9ced6; }
+.eyebrow-inv { color: #ff8a8a; }
+.gallery { display: grid; grid-template-columns: 2fr 1fr 1fr; grid-template-rows: 260px 260px 240px; gap: 12px; }
+.gallery picture { overflow: hidden; border-radius: var(--radius); background: #1b2c49; }
+.gallery img { transition: transform .4s ease; }
+.gallery picture:hover img { transform: scale(1.03); }
+.g-a { grid-column: 1; grid-row: 1 / 3; }
+.g-b { grid-column: 2 / 4; grid-row: 1; }
+.g-c { grid-column: 2; grid-row: 2; }
+.g-d { grid-column: 3; grid-row: 2 / 4; }
+.g-e { grid-column: 1 / 3; grid-row: 3; }
+.figure { margin: 0 0 1.8em; }
+.figure picture { border-radius: var(--radius-lg); overflow: hidden; }
+.figure figcaption { font-size: .88rem; color: var(--muted); margin-top: 8px; }
+.figure-split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.figure-split picture { aspect-ratio: 3 / 4; }
+.figure-split figcaption { grid-column: 1 / -1; margin-top: 0; }
+@media (max-width: 760px) {
+  .center-photo { margin: -22px -22px 4px; }
+  .gallery { grid-template-columns: 1fr 1fr; grid-template-rows: 220px 160px 160px 180px; }
+  .g-a { grid-column: 1 / 3; grid-row: 1; }
+  .g-b { grid-column: 1 / 3; grid-row: 2; }
+  .g-c { grid-column: 1; grid-row: 3; }
+  .g-d { grid-column: 2; grid-row: 3 / 5; }
+  .g-e { grid-column: 1; grid-row: 4; }
+}

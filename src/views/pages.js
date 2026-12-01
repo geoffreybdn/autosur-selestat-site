@@ -7,6 +7,29 @@ import { weekHours, hoursSummary, openingHoursSpec, openNow } from '../slots.js'
 import { euros, fmtDateLong, fmtHour, parisNow, isoWeekday } from '../time.js';
 
 // ---------------------------------------------------------------- helpers
+const PHOTO_SIZES = { facade: [768, 576], ligne: [1600, 608], echappement: [720, 900], chassis: [540, 810], collection: [768, 560], mercedes: [768, 432] };
+export function photo(name, alt, { cls = '', eager = false, sizes = '100vw' } = {}) {
+  const [w, h] = PHOTO_SIZES[name] || [800, 600];
+  return `<picture class="${cls}"><source type="image/webp" srcset="/assets/img/photos/${name}.webp"><img src="/assets/img/photos/${name}.jpg" alt="${esc(alt)}" width="${w}" height="${h}" sizes="${sizes}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"></picture>`;
+}
+
+const gallery = () => `
+<section class="section section-dark">
+  <div class="wrap">
+    <div class="section-head">
+      <p class="eyebrow eyebrow-inv">L’atelier</p>
+      <h2>Un centre équipé, rue de la Fecht</h2>
+      <p>Ligne de contrôle complète : banc de freinage, plaque à jeux, fosse, réglophare et analyseur de gaz. De la citadine au véhicule de collection, chaque voiture est inspectée de près.</p>
+    </div>
+    <div class="gallery">
+      ${photo('facade', 'Façade du centre Idéal CT 68, 22 rue de la Fecht à Colmar', { cls: 'g-a', sizes: '(max-width: 760px) 100vw, 50vw' })}
+      ${photo('mercedes', 'Mercedes SLS sur la ligne de contrôle technique Idéal CT 68 à Colmar', { cls: 'g-b', sizes: '(max-width: 760px) 100vw, 25vw' })}
+      ${photo('collection', 'Contrôle technique d’un véhicule de collection chez Idéal CT 68', { cls: 'g-c', sizes: '(max-width: 760px) 100vw, 25vw' })}
+      ${photo('echappement', 'Inspection de la ligne d’échappement et du soubassement sur pont élévateur', { cls: 'g-d', sizes: '(max-width: 760px) 100vw, 25vw' })}
+      ${photo('ligne', 'Ligne de contrôle technique avec banc de freinage et plaque à jeux', { cls: 'g-e', sizes: '(max-width: 760px) 100vw, 75vw' })}
+    </div>
+  </div>
+</section>`;
 const mapsUrl = (c) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${c.street}, ${c.zip} ${c.city}`)}`;
 
 function businessLd(c) {
@@ -21,7 +44,7 @@ function businessLd(c) {
     url: `${site.baseUrl}/${c.slug}`,
     telephone: c.phoneIntl,
     email: c.email,
-    image: `${site.baseUrl}/assets/img/og.png`,
+    image: [`${site.baseUrl}/assets/img/photos/facade.jpg`, `${site.baseUrl}/assets/img/photos/ligne.jpg`],
     priceRange: `${euros(minPrice())} – ${euros(Math.max(...listServices().map((s) => s.price_cents)))}`,
     currenciesAccepted: 'EUR',
     paymentAccepted: site.payment.join(', '),
@@ -91,6 +114,7 @@ function hoursTable(centerId) {
 function centerCard(c) {
   const st = openNow(c.id);
   return `<article class="center-card">
+    ${c.photo ? photo(c.photo, `Façade du centre ${c.name}, ${c.street} à ${c.city}`, { cls: 'center-photo', sizes: '(max-width: 760px) 100vw, 50vw' }) : ''}
     <div class="center-card-head">
       <p class="eyebrow">${esc(c.department)} · ${esc(c.zip.slice(0, 2))}</p>
       <h3><a href="/${c.slug}">Contrôle technique ${esc(c.city)}</a></h3>
@@ -206,6 +230,8 @@ export function homePage() {
   </div>
 </section>
 
+${gallery()}
+
 <section class="section section-alt">
   <div class="wrap split">
     <div>
@@ -299,6 +325,7 @@ export function centerPage(id) {
       <p class="next-slot next-slot-lg" data-next="${c.id}"><span class="muted">Recherche du prochain créneau…</span></p>
     </div>
     <aside class="info-card" aria-label="Coordonnées du centre">
+      ${c.photo ? photo(c.photo, `Façade du centre ${c.name} à ${c.city}`, { cls: 'info-photo', eager: true, sizes: '(max-width: 980px) 100vw, 40vw' }) : ''}
       <div class="info-card-row">
         <span class="status ${st.open ? 'is-open' : ''}">${esc(st.label)}</span>
       </div>
@@ -338,6 +365,7 @@ export function centerPage(id) {
   </div>
 </section>
 
+${gallery()}
 <section class="section section-alt">
   <div class="wrap narrow">
     <h2>Questions sur notre centre de ${esc(c.city)}</h2>
@@ -385,7 +413,8 @@ export function pricesPage() {
   </div>
 </section>
 <section class="section section-alt">
-  <div class="wrap narrow">
+  <div class="wrap split split-wide">
+    <div>
     <h2>Quelle catégorie choisir ?</h2>
     <dl class="deflist">
       <div><dt>Voiture particulière</dt><dd>Berline, citadine, break, monospace ou SUV deux roues motrices, essence, diesel ou GPL.</dd></div>
@@ -394,6 +423,8 @@ export function pricesPage() {
       <div><dt>Camping-car</dt><dd>Jusqu’à 3,5 t de PTAC. Prévenez-nous si la hauteur dépasse 3 m pour que nous préparions la ligne.</dd></div>
       <div><dt>Collection</dt><dd>Véhicule portant la mention « véhicule de collection » sur le certificat d’immatriculation.</dd></div>
     </dl>
+    </div>
+    <figure class="figure">${photo('collection', 'Véhicule de collection au contrôle technique chez Idéal CT 68 à Colmar', { sizes: '(max-width: 980px) 100vw, 35vw' })}<figcaption>Véhicules anciens et de collection : contrôle tous les 5 ans.</figcaption></figure>
   </div>
 </section>
 ${ctaBand()}`;
@@ -433,6 +464,7 @@ export function guidePage() {
     <p>Pour une voiture particulière ou un utilitaire léger, le <strong>premier contrôle</strong> a lieu dans les 6 mois qui précèdent le 4<sup>e</sup> anniversaire de la première mise en circulation. Les contrôles suivants ont lieu <strong>tous les 2 ans</strong>. Un véhicule de collection est contrôlé tous les 5 ans.</p>
     <p>Vous pouvez faire votre contrôle jusqu’à 6 mois avant l’échéance sans perdre de temps sur la validité suivante : la date du prochain contrôle est calculée à partir de l’échéance, pas de la date de passage.</p>
 
+    <figure class="figure figure-wide">${photo('ligne', 'Ligne de contrôle technique : banc de freinage, plaque à jeux et fosse', { sizes: '(max-width: 820px) 100vw, 780px' })}<figcaption>La ligne de contrôle : banc de freinage, plaque à jeux et fosse d’inspection.</figcaption></figure>
     <h2>Les 9 fonctions vérifiées</h2>
     <p>Le contrôleur inspecte plus de 130 points, regroupés en 9 fonctions. L’inspection est visuelle et complétée par des mesures au banc de freinage, au réglophare et à l’analyseur de gaz ou opacimètre.</p>
     <ol class="fn-list">${fns.map(([t, d]) => `<li><strong>${t}</strong><span>${d}</span></li>`).join('')}</ol>
@@ -444,6 +476,7 @@ export function guidePage() {
       <div class="level level-critical"><h3>Critique</h3><p>Danger direct. Le véhicule ne peut circuler que jusqu’à minuit le jour du contrôle.</p></div>
     </div>
 
+    <figure class="figure figure-split">${photo('chassis', 'Inspection du train avant, des pneus et des protections sous caisse', { sizes: '(max-width: 760px) 100vw, 380px' })}${photo('echappement', 'Contrôle de la ligne d’échappement et des fixations sur pont élévateur', { sizes: '(max-width: 760px) 100vw, 380px' })}<figcaption>Liaisons au sol, châssis et échappement sont inspectés véhicule levé.</figcaption></figure>
     <h2>Préparer son véhicule</h2>
     <ul class="checklist">
       <li>Vérifiez que tous les feux fonctionnent, y compris l’éclairage de plaque</li>
