@@ -36,7 +36,11 @@ export function adminLayout({ title, active, body, session, url, wide = false })
 </head>
 <body>
 <div class="app">
-  <aside class="side">
+  <header class="mtop">
+    <a class="mtop-brand" href="/admin">${logoMark()}<span>${esc(site.shortName)}</span></a>
+    <a class="btn btn-primary btn-sm" href="/admin/rdv/nouveau">${icon('plus')} RDV</a>
+  </header>
+  <aside class="side" id="side">
     <a class="side-brand" href="/admin">${logoMark()}<span><strong>${esc(site.shortName)}</strong><small>Gestion des centres</small></span></a>
     <nav class="side-nav">
       ${NAV.map(([u, n, ic]) => `<a href="${u}"${active === u ? ' aria-current="page"' : ''}>${icon(ic)}<span>${n}</span></a>`).join('')}
@@ -52,6 +56,12 @@ export function adminLayout({ title, active, body, session, url, wide = false })
     ${body}
   </main>
 </div>
+<nav class="tabbar" aria-label="Navigation">
+  ${[['/admin', 'Accueil', 'dashboard'], ['/admin/agenda', 'Agenda', 'calendar'], ['/admin/rdv', 'RDV', 'list'], ['/admin/horaires', 'Horaires', 'clock']]
+    .map(([u, n, ic]) => `<a href="${u}"${active === u ? ' aria-current="page"' : ''}>${icon(ic)}<span>${n}</span></a>`).join('')}
+  <button type="button" class="tab-more" aria-controls="side" aria-expanded="false"${['/admin/fermetures', '/admin/tarifs', '/admin/compte'].includes(active) ? ' aria-current="page"' : ''}>${icon('menu')}<span>Plus</span></button>
+</nav>
+<div class="side-backdrop" hidden></div>
 <script src="/assets/js/admin.js?v=${ASSET_V}" defer></script>
 </body>
 </html>`;
@@ -103,14 +113,14 @@ export function dashboardPage({ session, url, today, kpis, todayList, week, upco
 <div class="grid-2">
   <section class="panel">
     <header class="panel-head"><h2>Aujourd’hui</h2><a class="link" href="/admin/agenda">Agenda complet</a></header>
-    ${todayList.length ? `<table class="table table-compact">
-      <thead><tr><th>Heure</th><th>Centre</th><th>Client / véhicule</th><th>Statut</th><th></th></tr></thead>
+    ${todayList.length ? `<table class="table table-compact table-stack">
+      <thead><tr><th>Heure</th><th class="hide-1c">Centre</th><th>Client / véhicule</th><th>Statut</th><th></th></tr></thead>
       <tbody>${todayList.map((b) => `<tr class="row-${b.status}">
-        <td class="nowrap"><strong>${b.start_time}</strong></td>
-        <td>${esc(centers[b.center_id].city)}</td>
-        <td><a href="/admin/rdv/${b.id}">${esc(b.last_name)} ${esc(b.first_name)}</a><br><small class="muted">${esc(b.plate)} · ${esc(b.service_name)}</small></td>
-        <td>${statusBadge(b.status)}</td>
-        <td class="nowrap">${b.status !== 'cancelled' ? statusButtons(b, session, '/admin') : ''}</td>
+        <td class="nowrap td-time"><strong>${b.start_time}</strong></td>
+        <td class="hide-1c">${esc(centers[b.center_id].city)}</td>
+        <td class="td-main"><a href="/admin/rdv/${b.id}">${esc(b.last_name)} ${esc(b.first_name)}</a><br><small class="muted">${esc(b.plate)} · ${esc(b.service_name)}</small></td>
+        <td class="td-status">${statusBadge(b.status)}</td>
+        <td class="nowrap td-actions">${b.status !== 'cancelled' ? statusButtons(b, session, '/admin') : ''}</td>
       </tr>`).join('')}</tbody></table>` : '<p class="empty">Aucun rendez-vous aujourd’hui.</p>'}
   </section>
 
@@ -176,7 +186,7 @@ export function agendaPage({ session, url, centerId, monday, days, lanes, step, 
 <header class="page-head">
   <div><h1>Agenda</h1><p class="muted">Semaine du ${esc(fmtDateLong(monday))}</p></div>
   <form class="toolbar" method="get" action="/admin/agenda">
-    <div class="seg-links">${centerList.map((c) => `<a href="?centre=${c.id}&semaine=${monday}"${c.id === centerId ? ' aria-current="true"' : ''}>${esc(c.city)}</a>`).join('')}</div>
+    <div class="seg-links"${centerList.length > 1 ? '' : ' hidden'}>${centerList.map((c) => `<a href="?centre=${c.id}&semaine=${monday}"${c.id === centerId ? ' aria-current="true"' : ''}>${esc(c.city)}</a>`).join('')}</div>
     <a class="btn btn-icon" href="${qs(prev)}" aria-label="Semaine précédente">${icon('chevronL')}</a>
     <a class="btn" href="?centre=${centerId}">Aujourd’hui</a>
     <a class="btn btn-icon" href="${qs(next)}" aria-label="Semaine suivante">${icon('chevronR')}</a>
@@ -184,7 +194,7 @@ export function agendaPage({ session, url, centerId, monday, days, lanes, step, 
     <input type="date" name="semaine" value="${monday}" class="input-sm" data-autosubmit aria-label="Aller à la date">
   </form>
 </header>
-<p class="legend"><span class="lg lg-confirmed"></span>Confirmé (web) <span class="lg lg-phone"></span>Pris par téléphone <span class="lg lg-done"></span>Effectué <span class="lg lg-no_show"></span>Absent <span class="lg lg-closed"></span>Fermeture · ${lanes} ligne${lanes > 1 ? 's' : ''} de contrôle · cliquez sur un créneau vide pour ajouter un RDV</p>
+<p class="legend hide-mobile"><span class="lg lg-confirmed"></span>Confirmé (web) <span class="lg lg-phone"></span>Pris par téléphone <span class="lg lg-done"></span>Effectué <span class="lg lg-no_show"></span>Absent <span class="lg lg-closed"></span>Fermeture · ${lanes} ligne${lanes > 1 ? 's' : ''} de contrôle · cliquez sur un créneau vide pour ajouter un RDV</p>
 <div class="agenda" style="--rows:${rows}">
   <div class="ag-times">
     <div class="ag-day-head"></div>
@@ -193,6 +203,28 @@ export function agendaPage({ session, url, centerId, monday, days, lanes, step, 
     </div>
   </div>
   <div class="ag-days">${days.map(col).join('')}</div>
+</div>
+<div class="ag-mobile">
+  <nav class="ag-chips" aria-label="Jours de la semaine">
+    ${days.map((d) => {
+      const n = d.bookings.filter((b) => b.status !== 'cancelled').length;
+      return `<a href="#j-${d.date}" class="ag-chip${d.date === todayIso ? ' is-today' : ''}${!d.periods.length ? ' is-closed' : ''}"><small>${DAY_NAMES[isoWeekday(d.date) - 1].slice(0, 3)}</small><strong>${Number(d.date.slice(8))}</strong><span>${n} RDV</span></a>`;
+    }).join('')}
+  </nav>
+  ${days.map((d) => {
+    const list = d.bookings.filter((b) => b.status !== 'cancelled');
+    const closedAll = d.closures.find((c) => !c.start_time);
+    return `<section class="ag-mday${d.date === todayIso ? ' is-today' : ''}" id="j-${d.date}">
+      <header><h2>${DAY_NAMES[isoWeekday(d.date) - 1]} ${fmtDateNum(d.date).slice(0, 5)}${d.date === todayIso ? ' <span class="badge badge-confirmed">Aujourd’hui</span>' : ''}</h2>
+        <small class="muted">${!d.periods.length ? 'Fermé' : closedAll ? `Fermé — ${esc(closedAll.reason || 'fermeture')}` : d.periods.map((p) => `${fmtHour(p.start_time)}–${fmtHour(p.end_time)}`).join(' · ')}</small></header>
+      ${d.closures.filter((c) => c.start_time).map((c) => `<p class="ag-mclosed">${icon('ban')} ${fmtHour(c.start_time)}–${fmtHour(c.end_time)} · ${esc(c.reason || 'Indisponible')}</p>`).join('')}
+      ${list.length ? `<ul class="ag-mlist">${list.map((b) => `<li><a class="ag-mitem ag-${b.status}${b.source === 'admin' ? ' ag-phone' : ''}" href="/admin/rdv/${b.id}">
+        <span class="ag-mtime">${b.start_time}<small>${b.end_time}</small></span>
+        <span class="ag-minfo"><strong>${esc(b.last_name)} ${esc(b.first_name)}</strong><small>${esc(b.service_name)} · <span class="plate">${esc(b.plate) || '—'}</span></small></span>
+        ${statusBadge(b.status)}</a></li>`).join('')}</ul>` : `<p class="empty">${d.periods.length && !closedAll ? 'Aucun rendez-vous.' : ''}</p>`}
+      ${d.periods.length && !closedAll ? `<a class="btn btn-block ag-madd" href="/admin/rdv/nouveau?centre=${centerId}&date=${d.date}">${icon('plus')} Ajouter un RDV ce jour</a>` : ''}
+    </section>`;
+  }).join('')}
 </div>`;
   return adminLayout({ title: 'Agenda', active: '/admin/agenda', body, session, url, wide: true });
 }
@@ -217,17 +249,17 @@ export function bookingsListPage({ session, url, rows, total, page, pages, filte
   <div class="filters-actions"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/admin/rdv">Réinitialiser</a></div>
 </form>
 <section class="panel panel-flush">
-  ${rows.length ? `<div class="table-wrap"><table class="table">
-    <thead><tr><th>Date</th><th>Centre</th><th>Client</th><th>Véhicule</th><th>Prestation</th><th class="num">Prix</th><th>Statut</th><th>Source</th></tr></thead>
+  ${rows.length ? `<div class="table-wrap"><table class="table table-stack table-list">
+    <thead><tr><th>Date</th><th class="hide-1c">Centre</th><th>Client</th><th>Véhicule</th><th>Prestation</th><th class="num">Prix</th><th>Statut</th><th>Source</th></tr></thead>
     <tbody>${rows.map((b) => `<tr class="row-${b.status} row-link" data-href="/admin/rdv/${b.id}">
-      <td class="nowrap"><a href="/admin/rdv/${b.id}"><strong>${fmtDateNum(b.date)}</strong> ${b.start_time}</a><br><small class="muted">${esc(b.ref)}</small></td>
-      <td>${esc(centers[b.center_id].city)}</td>
-      <td>${esc(b.last_name)} ${esc(b.first_name)}<br><small class="muted">${esc(b.phone)}</small></td>
-      <td><span class="plate">${esc(b.plate) || '—'}</span>${b.vehicle ? `<br><small class="muted">${esc(b.vehicle)}</small>` : ''}</td>
-      <td>${esc(b.service_name)}</td>
-      <td class="num">${euros(b.price_cents)}</td>
-      <td>${statusBadge(b.status)}</td>
-      <td><small>${b.source === 'admin' ? 'Téléphone' : 'Web'}</small></td>
+      <td class="nowrap td-time"><a href="/admin/rdv/${b.id}"><strong>${fmtDateNum(b.date)}</strong> ${b.start_time}</a><br><small class="muted">${esc(b.ref)}</small></td>
+      <td class="hide-1c">${esc(centers[b.center_id].city)}</td>
+      <td class="td-main">${esc(b.last_name)} ${esc(b.first_name)}<br><small class="muted">${esc(b.phone)}</small></td>
+      <td data-label="Véhicule"><span class="plate">${esc(b.plate) || '—'}</span>${b.vehicle ? `<br><small class="muted">${esc(b.vehicle)}</small>` : ''}</td>
+      <td data-label="Prestation">${esc(b.service_name)}</td>
+      <td class="num" data-label="Prix">${euros(b.price_cents)}</td>
+      <td class="td-status">${statusBadge(b.status)}</td>
+      <td data-label="Source"><small>${b.source === 'admin' ? 'Téléphone' : 'Web'}</small></td>
     </tr>`).join('')}</tbody></table></div>` : '<p class="empty">Aucun rendez-vous ne correspond à ces critères.</p>'}
 </section>
 ${pages > 1 ? `<nav class="pager">${Array.from({ length: pages }, (_, i) => i + 1).map((p) => {
@@ -302,15 +334,15 @@ ${data.map(({ center, row, week }) => `
     <label class="field"><span>Délai minimum avant RDV</span><select name="min_notice_hours">${[0, 1, 2, 3, 4, 12, 24, 48].map((n) => `<option value="${n}"${row.min_notice_hours === n ? ' selected' : ''}>${n ? `${n} h` : 'Aucun'}</option>`).join('')}</select></label>
     <label class="field"><span>Réservation jusqu’à</span><select name="max_days_ahead">${[14, 30, 45, 60, 90, 120, 180].map((n) => `<option value="${n}"${row.max_days_ahead === n ? ' selected' : ''}>${n} jours</option>`).join('')}</select></label>
   </div>
-  <div class="table-wrap"><table class="table sched">
+  <div class="table-wrap"><table class="table sched table-stack">
     <thead><tr><th>Jour</th><th>Ouvert</th><th>Matin</th><th>Après-midi</th></tr></thead>
     <tbody>${week.map((d) => {
       const [p1, p2] = d.raw;
       return `<tr data-day>
         <th scope="row">${d.day}</th>
-        <td><label class="switch switch-sm"><input type="checkbox" name="d${d.weekday}_open" value="1"${d.raw.length ? ' checked' : ''}><span class="sr">Ouvert le ${d.day}</span></label></td>
-        <td class="nowrap">${timeIn(`d${d.weekday}_a1`, p1?.start_time || '08:00')} – ${timeIn(`d${d.weekday}_a2`, p1?.end_time || '12:00')}</td>
-        <td class="nowrap">${timeIn(`d${d.weekday}_b1`, p2?.start_time || '')} – ${timeIn(`d${d.weekday}_b2`, p2?.end_time || '')} <small class="muted">vide = journée continue</small></td>
+        <td class="td-switch"><label class="switch switch-sm"><input type="checkbox" name="d${d.weekday}_open" value="1"${d.raw.length ? ' checked' : ''}><span class="sr">Ouvert le ${d.day}</span></label></td>
+        <td class="nowrap" data-label="Matin">${timeIn(`d${d.weekday}_a1`, p1?.start_time || '08:00')} – ${timeIn(`d${d.weekday}_a2`, p1?.end_time || '12:00')}</td>
+        <td class="nowrap" data-label="Après-midi">${timeIn(`d${d.weekday}_b1`, p2?.start_time || '')} – ${timeIn(`d${d.weekday}_b2`, p2?.end_time || '')} <small class="muted hint-cont">vide = journée continue</small></td>
       </tr>`;
     }).join('')}</tbody>
   </table></div>
@@ -322,9 +354,9 @@ ${data.map(({ center, row, week }) => `
 // ------------------------------------------------------------------ Fermetures
 export function closuresPage({ session, url, upcoming, past, today }) {
   const row = (c, del = true) => `<tr>
-    <td>${c.center_id ? esc(centers[c.center_id].city) : '<strong>Tous</strong>'}</td>
-    <td>${closureLabel(c)}</td>
-    <td>${esc(c.reason) || '<span class="muted">—</span>'}</td>
+    <td class="hide-1c">${c.center_id ? esc(centers[c.center_id].city) : '<strong>Tous</strong>'}</td>
+    <td class="td-main"><strong>${closureLabel(c)}</strong></td>
+    <td data-label="Motif">${esc(c.reason) || '<span class="muted">—</span>'}</td>
     <td class="num">${c.affected ? `<a class="badge badge-warn" href="/admin/rdv?statut=confirmed&du=${c.date_from}&au=${c.date_to}${c.center_id ? `&centre=${c.center_id}` : ''}">${c.affected} RDV à prévenir</a>` : ''}</td>
     <td class="num">${del ? `<form method="post" action="/admin/fermetures/${c.id}/supprimer" data-confirm="Supprimer cette fermeture ?">${csrfField(session)}<button class="btn btn-xs btn-danger-ghost">Supprimer</button></form>` : ''}</td>
   </tr>`;
@@ -348,9 +380,9 @@ export function closuresPage({ session, url, upcoming, past, today }) {
 </form>
 <section class="panel panel-flush">
   <header class="panel-head"><h2>À venir</h2></header>
-  ${upcoming.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Centre</th><th>Période</th><th>Motif</th><th></th><th></th></tr></thead><tbody>${upcoming.map((c) => row(c)).join('')}</tbody></table></div>` : '<p class="empty">Aucune fermeture programmée.</p>'}
+  ${upcoming.length ? `<div class="table-wrap"><table class="table table-stack"><thead><tr><th class="hide-1c">Centre</th><th>Période</th><th>Motif</th><th></th><th></th></tr></thead><tbody>${upcoming.map((c) => row(c)).join('')}</tbody></table></div>` : '<p class="empty">Aucune fermeture programmée.</p>'}
 </section>
-${past.length ? `<details class="panel"><summary>Fermetures passées (${past.length})</summary><div class="table-wrap"><table class="table"><tbody>${past.map((c) => row(c)).join('')}</tbody></table></div></details>` : ''}`;
+${past.length ? `<details class="panel"><summary>Fermetures passées (${past.length})</summary><div class="table-wrap"><table class="table table-stack"><tbody>${past.map((c) => row(c)).join('')}</tbody></table></div></details>` : ''}`;
   return adminLayout({ title: 'Fermetures', active: '/admin/fermetures', body, session, url });
 }
 
@@ -361,14 +393,14 @@ export function servicesPage({ session, url, services }) {
 <header class="page-head"><div><h1>Tarifs et prestations</h1><p class="muted">Les prix sont mis à jour immédiatement sur le site (pages tarifs, centres, données Google). Les RDV déjà pris conservent leur prix.</p></div></header>
 <form method="post" class="panel panel-flush" action="/admin/tarifs">
   ${csrfField(session)}
-  <div class="table-wrap"><table class="table svc">
+  <div class="table-wrap"><table class="table svc table-stack">
     <thead><tr><th>Ordre</th><th>Prestation</th><th>Prix TTC (€)</th><th>Durée</th><th>En ligne</th></tr></thead>
     <tbody>${services.map((s) => `<tr>
-      <td><input type="number" name="${s.id}__sort" value="${s.sort}" class="input-xs" min="0" max="99"></td>
-      <td><input name="${s.id}__name" value="${esc(s.name)}" maxlength="60" required class="input-strong"><textarea name="${s.id}__description" rows="2" maxlength="240">${esc(s.description)}</textarea><small class="muted">Code : ${esc(s.id)}</small></td>
-      <td><input name="${s.id}__price" value="${(s.price_cents / 100).toFixed(2).replace('.', ',')}" inputmode="decimal" class="input-sm" required></td>
-      <td><select name="${s.id}__duration">${durations.map((d) => `<option value="${d}"${s.duration_min === d ? ' selected' : ''}>${d} min</option>`).join('')}</select></td>
-      <td><label class="switch switch-sm"><input type="checkbox" name="${s.id}__active" value="1"${s.active ? ' checked' : ''}><span class="sr">Active</span></label></td>
+      <td data-label="Ordre d’affichage"><input type="number" name="${s.id}__sort" value="${s.sort}" class="input-xs" min="0" max="99"></td>
+      <td class="td-main"><input name="${s.id}__name" value="${esc(s.name)}" maxlength="60" required class="input-strong"><textarea name="${s.id}__description" rows="2" maxlength="240">${esc(s.description)}</textarea><small class="muted">Code : ${esc(s.id)}</small></td>
+      <td data-label="Prix TTC (€)"><input name="${s.id}__price" value="${(s.price_cents / 100).toFixed(2).replace('.', ',')}" inputmode="decimal" class="input-sm" required></td>
+      <td data-label="Durée"><select name="${s.id}__duration">${durations.map((d) => `<option value="${d}"${s.duration_min === d ? ' selected' : ''}>${d} min</option>`).join('')}</select></td>
+      <td data-label="Réservable en ligne"><label class="switch switch-sm"><input type="checkbox" name="${s.id}__active" value="1"${s.active ? ' checked' : ''}><span class="sr">Active</span></label></td>
     </tr>`).join('')}</tbody>
   </table></div>
   <div class="form-actions form-actions-pad"><button class="btn btn-primary" type="submit">Enregistrer les tarifs</button></div>

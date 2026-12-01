@@ -34,6 +34,28 @@
     if (left > 0) agenda.scrollLeft = left;
   }
 
+  // Menu « Plus » (tiroir) sur mobile
+  var side = document.getElementById('side');
+  var more = document.querySelector('.tab-more');
+  var backdrop = document.querySelector('.side-backdrop');
+  function setDrawer(open) {
+    if (!side) return;
+    side.classList.toggle('is-open', open);
+    if (backdrop) backdrop.hidden = !open;
+    if (more) more.setAttribute('aria-expanded', String(open));
+    document.body.style.overflow = open ? 'hidden' : '';
+  }
+  if (more) more.addEventListener('click', function () { setDrawer(!side.classList.contains('is-open')); });
+  if (backdrop) backdrop.addEventListener('click', function () { setDrawer(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setDrawer(false); });
+
+  // Agenda mobile : se placer sur aujourd'hui
+  var todayCard = document.querySelector('.ag-mday.is-today');
+  if (todayCard && window.matchMedia('(max-width: 820px)').matches) {
+    var chip = document.querySelector('.ag-chip.is-today');
+    if (chip) chip.scrollIntoView({ inline: 'center', block: 'nearest' });
+  }
+
   document.querySelectorAll('.input-plate').forEach(function (i) {
     i.addEventListener('input', function () { var p = i.selectionStart; i.value = i.value.toUpperCase(); try { i.setSelectionRange(p, p); } catch (_) {} });
   });
