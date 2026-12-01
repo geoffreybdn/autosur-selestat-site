@@ -13,6 +13,22 @@ export function photo(name, alt, { cls = '', eager = false, sizes = '100vw' } = 
   return `<picture class="${cls}"><source type="image/webp" srcset="/assets/img/photos/${name}.webp"><img src="/assets/img/photos/${name}.jpg" alt="${esc(alt)}" width="${w}" height="${h}" sizes="${sizes}" ${eager ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async"></picture>`;
 }
 
+/** Carte Google Maps (recherche par adresse : le repère tombe exactement sur le centre). */
+export function mapEmbed(c, { title = true } = {}) {
+  const q = encodeURIComponent(`${site.name}, ${c.street}, ${c.zip} ${c.city}`);
+  return `<div class="map-block">
+    ${title ? `<div class="map-head"><h2>Plan d’accès</h2><p>${icon('pin')} <strong>${esc(c.street)}, ${esc(c.zip)} ${esc(c.city)}</strong>${c.landmark ? ` — ${esc(c.landmark)}` : ''}</p></div>` : ''}
+    <div class="map-frame">
+      <iframe src="https://maps.google.com/maps?q=${q}&amp;z=15&amp;hl=fr&amp;output=embed" title="Carte : ${esc(site.name)}, ${esc(c.street)} à ${esc(c.city)}" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+    </div>
+    <div class="map-actions">
+      <a class="btn btn-primary" href="${mapsUrl(c)}" target="_blank" rel="noopener">${icon('pin')} Itinéraire Google Maps</a>
+      <a class="btn btn-ghost" href="https://waze.com/ul?q=${q}&amp;navigate=yes" target="_blank" rel="noopener">Ouvrir dans Waze</a>
+      <a class="btn btn-ghost" href="tel:${c.phoneIntl}">${icon('phone')} ${esc(c.phone)}</a>
+    </div>
+  </div>`;
+}
+
 const gallery = () => `
 <section class="section section-dark">
   <div class="wrap">
@@ -230,6 +246,10 @@ export function homePage() {
   </div>
 </section>
 
+<section class="section section-tight">
+  <div class="wrap">${mapEmbed(centerList[0])}</div>
+</section>
+
 ${gallery()}
 
 <section class="section section-alt">
@@ -365,6 +385,7 @@ export function centerPage(id) {
   </div>
 </section>
 
+<section class="section section-tight"><div class="wrap">${mapEmbed(c)}</div></section>
 ${gallery()}
 <section class="section section-alt">
   <div class="wrap narrow">
@@ -582,6 +603,7 @@ export function contactPage() {
     </article>`).join('')}
   </div>
 </section>
+<section class="section section-tight"><div class="wrap">${centerList.map((c) => mapEmbed(c)).join('')}</div></section>
 <section class="section section-alt">
   <div class="wrap narrow">
     <h2>Professionnels et flottes</h2>
@@ -613,7 +635,8 @@ export function legalPage() {
   <p>Les informations saisies lors de la prise de rendez-vous (nom, téléphone, e-mail, immatriculation, véhicule) sont utilisées uniquement pour organiser votre contrôle technique et vous contacter à son sujet. Elles ne sont ni vendues ni transmises à des tiers.</p>
   <p>Elles sont conservées 3 ans après votre dernier rendez-vous, puis supprimées. Conformément au RGPD, vous pouvez demander l’accès, la rectification ou la suppression de vos données en écrivant à <a href="mailto:${site.email}">${esc(site.email)}</a>.</p>
   <h2>Cookies</h2>
-  <p>Ce site n’utilise aucun cookie publicitaire ni outil de mesure d’audience tiers. Seul un cookie technique est déposé sur l’espace d’administration réservé au personnel.</p>
+  <p>Ce site n’utilise aucun cookie publicitaire ni outil de mesure d’audience. Seul un cookie technique est déposé sur l’espace d’administration réservé au personnel.</p>
+  <p>Le plan d’accès est une carte Google Maps intégrée : en l’affichant, Google peut déposer ses propres cookies et collecter des données de navigation selon sa <a href="https://policies.google.com/privacy?hl=fr" target="_blank" rel="noopener">politique de confidentialité</a>.</p>
 </div></section>`;
   return layout({
     title: 'Mentions légales – Idéal CT',
@@ -760,6 +783,7 @@ export function confirmationPage(b, { justBooked = false, cancelled = false, can
         <a class="btn btn-primary" href="/rendez-vous/ics/${esc(b.token)}">${icon('calendar')} Ajouter à mon agenda</a>
         <a class="btn btn-ghost" href="${mapsUrl(c)}" target="_blank" rel="noopener">${icon('pin')} Itinéraire</a>
       </div>
+      ${mapEmbed(c, { title: false })}
       <div class="note-card">
         <h2 class="h-small">${icon('file')} N’oubliez pas</h2>
         <ul class="checklist"><li>La carte grise originale</li><li>Le procès-verbal précédent s’il s’agit d’une contre-visite</li></ul>
@@ -831,6 +855,7 @@ export function zonePage(z) {
     </aside>
   </div>
 </section>
+<section class="section section-tight"><div class="wrap">${mapEmbed(c)}</div></section>
 <section class="section section-alt"><div class="wrap narrow"><h2>Questions fréquentes</h2>${faqList(faq)}
   <p class="muted">Voir aussi : <a href="/controle-technique-colmar">notre centre de Colmar</a> · <a href="/controle-technique">le déroulement du contrôle</a> · <a href="/contre-visite">la contre-visite</a>.</p></div></section>
 ${ctaBand(`Votre contrôle technique à côté de ${esc(names[0])}`)}`;
