@@ -1,14 +1,14 @@
 /* Contrôle Technique Ried-Vignoble — feuille de style publique */
 :root {
-  --ink: #13294f;
+  --ink: #10213b;
   --ink-2: #353c47;
   --muted: #5f6773;
   --paper: #f5f3ee;
   --white: #fff;
   --line: #dcd8ce;
   --line-2: #c9c4b8;
-  --accent: #c8102e;
-  --accent-dark: #9f0d24;
+  --accent: #d10a0b;
+  --accent-dark: #a30809;
   --accent-soft: #fde8ea;
   --ok: #1d7a4a;
   --ok-soft: #e3f2e9;
@@ -125,7 +125,7 @@ sup { line-height: 0; }
 input, select, textarea { width: 100%; font: inherit; font-size: 1rem; color: var(--ink); background: var(--white); border: 1.5px solid var(--line-2); border-radius: var(--radius); padding: 11px 12px; min-height: 46px; transition: border-color .15s, box-shadow .15s; }
 textarea { min-height: 0; resize: vertical; }
 input:hover, select:hover, textarea:hover { border-color: #a9a395; }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(200, 16, 46, .18); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(209, 10, 11, .18); }
 input[aria-invalid="true"] { border-color: #b42318; box-shadow: 0 0 0 3px rgba(180, 35, 24, .12); }
 .input-plate { text-transform: uppercase; letter-spacing: .08em; font-weight: 600; }
 select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2315191f' stroke-width='1.6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 14px center; padding-right: 38px; }
@@ -428,9 +428,9 @@ select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmln
 }
 
 /* Marque */
-.brand-logo { height: 48px; width: auto; }
-.brand-logo-inv { background: #fff; padding: 6px 10px; border-radius: var(--radius); height: 56px; }
-.brand-txt strong { color: #173a7a; letter-spacing: .04em; }
+.brand-logo { height: 58px; width: auto; }
+.brand-logo-inv { background: #fff; padding: 6px 10px; border-radius: var(--radius); height: 70px; }
+.brand-txt strong { color: #144c99; letter-spacing: .04em; }
 .brand-inv .brand-txt strong { color: #fff; }
 .header { border-bottom: 3px solid var(--accent); }
 .rating { margin: 22px 0 0; }

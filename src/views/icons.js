@@ -31,7 +31,7 @@ export const icon = (name, cls = 'ic') =>
   `<svg class="${cls}" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
 
 export const logoMark = () => `<svg class="logo-mark" viewBox="0 0 40 40" width="40" height="40" aria-hidden="true">
-  <rect width="40" height="40" rx="6" fill="#173A7A"/>
-  <path d="M0 30 L30 0 H40 V4 L4 40 H0Z" fill="#D7262E"/>
+  <rect width="40" height="40" rx="6" fill="#10213B"/>
+  <path d="M0 30 L30 0 H40 V4 L4 40 H0Z" fill="#D10A0B"/>
   <path d="M11 20.5l5.5 5.5L29 13.5" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="square"/>
 </svg>`;

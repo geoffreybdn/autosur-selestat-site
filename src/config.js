@@ -3,35 +3,62 @@
 // Les horaires, tarifs et capacités se gèrent depuis l'espace admin (/admin).
 
 export const site = {
-  name: 'Autosur Contrôle Technique',
-  shortName: 'Autosur Sélestat · Colmar',
-  network: 'Autosur',
-  // Déposez le logo officiel fourni par le réseau (PNG ou SVG) puis indiquez son chemin, ex. '/assets/img/logo-autosur.png'
-  logo: '',
-  googleRating: { value: '4,5', count: 229, url: 'https://www.google.com/maps/search/?api=1&query=AUTOSUR+Contr%C3%B4le+Technique+S%C3%A9lestat' },
+  name: 'Idéal CT',
+  shortName: 'Idéal CT 67 · 68',
+  // Logo du client (récupéré sur controletechnique-colmar.fr) — remplacer par un fichier HD si disponible
+  logo: '/assets/img/logo-ideal-ct.jpg',
+  // Note Google du centre de Sélestat — à mettre à jour de temps en temps
+  googleRating: { value: '4,5', count: 229, label: 'à Sélestat', url: 'https://www.google.com/maps/search/?api=1&query=AUTOSUR+Contr%C3%B4le+Technique+S%C3%A9lestat' },
   baseUrl: (process.env.BASE_URL
     || (process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`)
     || 'http://localhost:3000').replace(/\/$/, ''),
-  // Tant que le site n'a pas son domaine définitif, il n'est pas indexé par Google.
+  // Tant que le site n'a pas son domaine définitif (BASE_URL), il n'est pas indexé par Google.
   noindex: !!process.env.NOINDEX || (!!process.env.VERCEL && !process.env.BASE_URL),
-  email: 'idealct67@gmail.com',
+  email: 'idealct68@gmail.com',
   payment: ['Carte bancaire', 'Espèces', 'Chèque'],
   legal: {
-    company: 'À COMPLÉTER (raison sociale, ex. Idéal CT 67)',
+    company: 'IDEAL CT 68',
     capital: 'À COMPLÉTER',
-    siret: 'À COMPLÉTER',
+    siret: '825 210 826 00012',
     rcs: 'À COMPLÉTER',
-    address: '5 rue Westrich, 67600 Sélestat',
-    director: 'Prénom Nom',
-    host: 'Nom de l’hébergeur — adresse — téléphone',
+    address: '22 rue de la Fecht, 68000 Colmar',
+    director: 'À COMPLÉTER',
+    host: 'Vercel Inc., 440 N Barranca Ave #4133, Covina, CA 91723, États-Unis',
+    selestatCompany: 'IDEAL CT 67 (à confirmer) — SIRET à compléter',
   },
 };
 
 export const centers = {
+  colmar: {
+    id: 'colmar',
+    slug: 'controle-technique-colmar',
+    name: 'Idéal CT 68 – Colmar',
+    city: 'Colmar',
+    department: 'Haut-Rhin',
+    street: '22 rue de la Fecht',
+    zip: '68000',
+    phone: '03 89 41 39 38',
+    phoneIntl: '+33389413938',
+    mobile: '06 98 26 12 23',
+    mobileIntl: '+33698261223',
+    email: 'idealct68@gmail.com',
+    agrement: 'À COMPLÉTER',
+    geo: { lat: 48.0805, lng: 7.3405 }, // À VÉRIFIER sur Google Maps
+    access:
+      'Rue de la Fecht, à l’ouest de Colmar, accès rapide depuis la route de Munster et la rocade. Parking clients devant l’atelier.',
+    areaServed: [
+      'Colmar', 'Wintzenheim', 'Ingersheim', 'Turckheim', 'Eguisheim', 'Munster', 'Orbey',
+      'Kaysersberg-Vignoble', 'Rouffach', 'Sainte-Croix-en-Plaine', 'Horbourg-Wihr', 'Houssen',
+    ],
+    intro:
+      'Idéal CT 68 est un centre de contrôle technique indépendant installé rue de la Fecht à Colmar. ' +
+      'L’équipe contrôle voitures, utilitaires légers, camping-cars et véhicules de collection, et prend le temps ' +
+      'd’expliquer chaque point du procès-verbal. Clients de Wintzenheim, Munster, Kaysersberg ou Rouffach : vous êtes à quelques minutes.',
+  },
   selestat: {
     id: 'selestat',
     slug: 'controle-technique-selestat',
-    name: 'Centre de Sélestat',
+    name: 'Idéal CT 67 – Sélestat',
     city: 'Sélestat',
     department: 'Bas-Rhin',
     street: '5 rue Westrich',
@@ -40,42 +67,19 @@ export const centers = {
     phoneIntl: '+33388827040',
     email: 'idealct67@gmail.com',
     agrement: 'À COMPLÉTER',
-    geo: { lat: 48.2510, lng: 7.4610 }, // À VÉRIFIER (coordonnées exactes sur Google Maps)
+    network: 'Autosur',
     formerName: 'Securitest',
+    geo: { lat: 48.2510, lng: 7.4610 }, // À VÉRIFIER sur Google Maps
     landmark: 'à côté du restaurant Le Royaume des Cigognes',
     access:
-      'Rue Westrich, à côté du restaurant Le Royaume des Cigognes, près de la D1083. Parking clients devant le centre. Avec ou sans rendez-vous.',
+      'Rue Westrich, à côté du restaurant Le Royaume des Cigognes, près de la D1083. Parking clients devant le centre.',
     areaServed: [
       'Sélestat', 'Châtenois', 'Scherwiller', 'Kintzheim', 'Ebersheim', 'Muttersholtz',
       'Dambach-la-Ville', 'Marckolsheim', 'Sundhouse', 'Benfeld', 'Villé', 'Orschwiller',
     ],
     intro:
-      'Le centre Autosur de Sélestat (anciennement Securitest), rue Westrich, accueille les automobilistes du Centre-Alsace, ' +
-      'du Ried et du Val de Villé. Nos contrôleurs agréés réalisent le contrôle technique des voitures, utilitaires légers, ' +
-      'camping-cars et véhicules de collection, avec ou sans rendez-vous.',
-  },
-  colmar: {
-    id: 'colmar',
-    slug: 'controle-technique-colmar',
-    name: 'Centre de Colmar',
-    city: 'Colmar',
-    department: 'Haut-Rhin',
-    street: 'À COMPLÉTER (adresse)',
-    zip: '68000',
-    phone: '03 89 00 00 00', // À COMPLÉTER
-    phoneIntl: '+33389000000', // À COMPLÉTER
-    email: 'idealct67@gmail.com',
-    agrement: 'À COMPLÉTER',
-    geo: { lat: 48.0939, lng: 7.3711 },
-    access:
-      'À COMPLÉTER : accès, parking, repères. Avec ou sans rendez-vous.',
-    areaServed: [
-      'Colmar', 'Horbourg-Wihr', 'Wintzenheim', 'Ingersheim', 'Turckheim', 'Houssen',
-      'Sainte-Croix-en-Plaine', 'Andolsheim', 'Bischwihr', 'Kaysersberg', 'Munster', 'Riquewihr',
-    ],
-    intro:
-      'Notre centre Autosur de Colmar dessert Colmar, la vallée de Munster, la route des vins et la plaine du Haut-Rhin. ' +
-      'Même équipe, mêmes tarifs et même exigence qu’à Sélestat.',
+      'Notre centre de Sélestat (enseigne Autosur, anciennement Securitest), rue Westrich, accueille les automobilistes du Centre-Alsace, ' +
+      'du Ried et du Val de Villé, avec ou sans rendez-vous. Même équipe et même exigence qu’à Colmar.',
   },
 };
 

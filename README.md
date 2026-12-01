@@ -1,4 +1,4 @@
-# Autosur Contrôle Technique — Sélestat & Colmar
+# Idéal CT — Contrôle technique Colmar & Sélestat
 
 Site vitrine optimisé pour le référencement local, avec prise de rendez-vous en ligne et espace d'administration.
 Il ne dépend d'aucun paquet npm : Node.js ≥ 22.13 suffit, avec SQLite intégré.
@@ -61,9 +61,16 @@ Utilisez systemd ou pm2 pour le redémarrage automatique, et sauvegardez chaque 
 - Vraies photos des centres sur les pages des centres, avec texte alternatif.
 - Fiches Google Business Profile reliées aux pages `/controle-technique-selestat` et `/controle-technique-colmar`.
 
-## Informations Autosur à compléter (src/config.js)
-- Colmar : adresse, téléphone, coordonnées GPS.
+## Informations à compléter (src/config.js)
+- Coordonnées GPS exactes des deux centres.
 - Numéros d'agrément des deux centres, raison sociale, SIRET et RCS (mentions légales).
-- Logo officiel Autosur, fourni par le réseau : déposez-le dans `public/img/`, puis renseignez `site.logo`.
+- Logo en haute définition (le fichier actuel vient de l’ancien site, 369 × 243 px).
 - Tarifs actuels et horaires exacts : à régler dans l'admin.
 - Note Google (`site.googleRating`) : à mettre à jour de temps en temps.
+
+## Reprise de l'ancien site controletechnique-colmar.fr
+Les URL de l'ancien site sont conservées ou redirigées en 301 :
+- `/controle-technique-kaysersberg-vignoble-rouffach-wintzenheim/` et `/controle-technique-orbey-sainte-croix-en-plaine-eguisheim-munster/` : pages locales réécrites ;
+- `/nos-prestations/` → `/tarifs` ; `/contact/` → `/contact` ; `/politique-de-confidentialite/` → `/mentions-legales`.
+
+Pour passer en production sur ce domaine : définir `BASE_URL=https://controletechnique-colmar.fr` dans Vercel (ce qui lève le « noindex »), ajouter le domaine au projet et modifier les DNS chez IONOS.

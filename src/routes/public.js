@@ -16,6 +16,10 @@ export function publicRoutes(r) {
   r.get('/faq', (req, res) => html(res, P.faqPage()));
   r.get('/contact', (req, res) => html(res, P.contactPage()));
   r.get('/mentions-legales', (req, res) => html(res, P.legalPage()));
+  for (const z of P.ZONES) r.get(`/${z.slug}`, (req, res) => html(res, P.zonePage(z)));
+  // Anciennes URL du site WordPress : redirections permanentes pour conserver le référencement
+  const OLD = { '/nos-prestations': '/tarifs', '/accueil': '/', '/politique-de-confidentialite': '/mentions-legales' };
+  for (const [from, to] of Object.entries(OLD)) r.get(from, (req, res) => redirect(res, to, 301));
   r.get('/rendez-vous', (req, res, { url }) => html(res, P.bookingPage(url.searchParams)));
 
   r.get('/rendez-vous/gerer/:token', (req, res, { params, url }) => {
@@ -136,6 +140,7 @@ export function publicRoutes(r) {
       ['/contre-visite', '0.7', 'monthly'],
       ['/faq', '0.6', 'monthly'],
       ['/contact', '0.6', 'monthly'],
+      ...P.ZONES.map((z) => [`/${z.slug}`, '0.7', 'monthly']),
       ['/mentions-legales', '0.2', 'yearly'],
     ];
     send(res, 200, `<?xml version="1.0" encoding="UTF-8"?>

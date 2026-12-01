@@ -4,8 +4,8 @@ import { icon, logoMark } from './icons.js';
 import { hoursSummary } from '../slots.js';
 
 const NAV = [
-  ['/controle-technique-selestat', 'Sélestat'],
   ['/controle-technique-colmar', 'Colmar'],
+  ['/controle-technique-selestat', 'Sélestat'],
   ['/tarifs', 'Tarifs'],
   ['/controle-technique', 'Le contrôle'],
   ['/contre-visite', 'Contre-visite'],
@@ -48,7 +48,7 @@ ${noindex || site.noindex ? '<meta name="robots" content="noindex, nofollow">' :
 <meta property="og:url" content="${esc(canonical)}">
 <meta property="og:image" content="${site.baseUrl}/assets/img/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#173a7a">
+<meta name="theme-color" content="#10213b">
 <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -60,7 +60,7 @@ ${ld.map((o) => `<script type="application/ld+json">${JSON.stringify(o).replace(
 <a class="skip" href="#contenu">Aller au contenu</a>
 <div class="topbar">
   <div class="wrap topbar-in">
-    <span class="topbar-note">${icon('shield')} Réseau Autosur · centres agréés · avec ou sans rendez-vous${site.googleRating ? ` · <a href="${site.googleRating.url}" target="_blank" rel="noopener">★ ${site.googleRating.value}/5 sur Google (${site.googleRating.count} avis)</a>` : ''}</span>
+    <span class="topbar-note">${icon('shield')} Centres agréés à Colmar et Sélestat · avec ou sans rendez-vous${site.googleRating ? ` · <a href="${site.googleRating.url}" target="_blank" rel="noopener">★ ${site.googleRating.value}/5 sur Google ${site.googleRating.label}</a>` : ''}</span>
     <span class="topbar-phones">
       ${centerList.map((c) => `<a href="tel:${c.phoneIntl}">${icon('phone')}<span>${esc(c.city)}</span> <strong>${esc(c.phone)}</strong></a>`).join('')}
     </span>
@@ -98,7 +98,7 @@ function footer() {
   <div class="wrap footer-grid">
     <div class="footer-brand">
       <a class="brand brand-inv" href="/">${brand(true)}</a>
-      <p>Centres de contrôle technique du réseau Autosur à Sélestat (67, anciennement Securitest) et Colmar (68). Voitures, utilitaires, camping-cars, hybrides, électriques et véhicules de collection.</p>
+      <p>Idéal CT 68 à Colmar et Idéal CT 67 à Sélestat (enseigne Autosur, ex-Securitest) : contrôle technique des voitures, utilitaires, camping-cars, hybrides, électriques et véhicules de collection.</p>
       <a class="btn btn-primary" href="/rendez-vous">Réserver un créneau</a>
     </div>
     ${centerList.map((c) => `
@@ -117,6 +117,8 @@ function footer() {
         <li><a href="/contre-visite">Contre-visite</a></li>
         <li><a href="/faq">Questions fréquentes</a></li>
         <li><a href="/contact">Contact et accès</a></li>
+        <li><a href="/controle-technique-kaysersberg-vignoble-rouffach-wintzenheim">Près de Wintzenheim, Kaysersberg, Rouffach</a></li>
+        <li><a href="/controle-technique-orbey-sainte-croix-en-plaine-eguisheim-munster">Près de Munster, Orbey, Eguisheim</a></li>
         <li><a href="/mentions-legales">Mentions légales et confidentialité</a></li>
       </ul>
     </div>
@@ -130,6 +132,6 @@ function footer() {
 
 /** Logo officiel si fourni dans config.js, sinon nom en texte (pas d'imitation du logo de la marque). */
 export function brand(inv = false) {
-  if (site.logo) return `<img class="brand-logo${inv ? ' brand-logo-inv' : ''}" src="${esc(site.logo)}" alt="${esc(site.name)}" width="180" height="48">`;
-  return `${logoMark()}<span class="brand-txt"><strong>Autosur</strong><span>Contrôle technique · Sélestat &amp; Colmar</span></span>`;
+  if (site.logo) return `<img class="brand-logo${inv ? ' brand-logo-inv' : ''}" src="${esc(site.logo)}" alt="${esc(site.name)} – contrôle technique automobile" width="88" height="58">`;
+  return `${logoMark()}<span class="brand-txt"><strong>Idéal CT</strong><span>Contrôle technique · Colmar &amp; Sélestat</span></span>`;
 }
