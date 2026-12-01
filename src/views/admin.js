@@ -1,0 +1,404 @@
+import { site, centers, centerList, STATUS, FUELS } from '../config.js';
+import { esc } from '../http.js';
+import { icon, logoMark } from './icons.js';
+import { ASSET_V } from './layout.js';
+import { DAY_NAMES, fmtDateLong, fmtDateShort, fmtDateNum, fmtHour, euros, toMin, fromMin, addDays, isoWeekday } from '../time.js';
+
+const NAV = [
+  ['/admin', 'Tableau de bord', 'dashboard'],
+  ['/admin/agenda', 'Agenda', 'calendar'],
+  ['/admin/rdv', 'Rendez-vous', 'list'],
+  ['/admin/horaires', 'Horaires', 'clock'],
+  ['/admin/fermetures', 'Fermetures', 'ban'],
+  ['/admin/tarifs', 'Tarifs', 'euro'],
+  ['/admin/compte', 'Compte', 'user'],
+];
+
+const MSG = {
+  saved: 'Modifications enregistrées.',
+  created: 'Rendez-vous créé.',
+  deleted: 'Élément supprimé.',
+  pw: 'Mot de passe modifié.',
+};
+
+export function adminLayout({ title, active, body, session, url, wide = false }) {
+  const msg = url && MSG[url.searchParams.get('ok')];
+  const err = url && url.searchParams.get('err');
+  return `<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>${esc(title)} · Admin ${esc(site.shortName)}</title>
+<link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/css/admin.css?v=${ASSET_V}">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <a class="side-brand" href="/admin">${logoMark()}<span><strong>${esc(site.shortName)}</strong><small>Gestion des centres</small></span></a>
+    <nav class="side-nav">
+      ${NAV.map(([u, n, ic]) => `<a href="${u}"${active === u ? ' aria-current="page"' : ''}>${icon(ic)}<span>${n}</span></a>`).join('')}
+    </nav>
+    <div class="side-foot">
+      <a href="/" target="_blank">${icon('external')}<span>Voir le site</span></a>
+      <form method="post" action="/admin/logout"><input type="hidden" name="csrf" value="${esc(session.csrf)}"><button type="submit">${icon('logout')}<span>Déconnexion</span></button></form>
+    </div>
+  </aside>
+  <main class="main${wide ? ' main-wide' : ''}">
+    ${msg ? `<div class="flash flash-ok" role="status">${icon('check')} ${esc(msg)}</div>` : ''}
+    ${err ? `<div class="flash flash-err" role="alert">${icon('alert')} ${esc(err)}</div>` : ''}
+    ${body}
+  </main>
+</div>
+<script src="/assets/js/admin.js?v=${ASSET_V}" defer></script>
+</body>
+</html>`;
+}
+
+export function loginPage({ error = '', next = '/admin' } = {}) {
+  return `<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>Connexion · Admin</title>
+<link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/css/admin.css?v=${ASSET_V}"></head>
+<body class="login-body">
+<form class="login" method="post" action="/admin/login">
+  <div class="login-brand">${logoMark()}<div><strong>${esc(site.shortName)}</strong><small>Espace de gestion</small></div></div>
+  ${error ? `<p class="flash flash-err">${esc(error)}</p>` : ''}
+  <input type="hidden" name="next" value="${esc(next)}">
+  <label class="field"><span>Identifiant</span><input name="username" autocomplete="username" required autofocus></label>
+  <label class="field"><span>Mot de passe</span><input name="password" type="password" autocomplete="current-password" required></label>
+  <button class="btn btn-primary btn-block" type="submit">Se connecter</button>
+</form>
+</body></html>`;
+}
+
+const csrfField = (s) => `<input type="hidden" name="csrf" value="${esc(s.csrf)}">`;
+const statusBadge = (st) => `<span class="badge badge-${st}">${STATUS[st] || st}</span>`;
+const centerSelect = (name, value, { all = false, required = true } = {}) =>
+  `<select name="${name}"${required ? ' required' : ''}>${all ? `<option value="">${all === true ? 'Tous les centres' : all}</option>` : ''}${centerList
+    .map((c) => `<option value="${c.id}"${value === c.id ? ' selected' : ''}>${esc(c.city)}</option>`).join('')}</select>`;
+
+function statusButtons(b, s, back) {
+  const opts = [['done', 'Effectué'], ['no_show', 'Absent'], ['confirmed', 'Confirmé']].filter(([k]) => k !== b.status);
+  return `<form method="post" action="/admin/rdv/${b.id}/statut" class="inline-actions">${csrfField(s)}<input type="hidden" name="back" value="${esc(back)}">
+    ${opts.map(([k, l]) => `<button class="btn btn-xs" name="status" value="${k}">${l}</button>`).join('')}</form>`;
+}
+
+// ------------------------------------------------------------------ Tableau de bord
+export function dashboardPage({ session, url, today, kpis, todayList, week, upcomingClosures }) {
+  const maxW = Math.max(1, ...week.map((d) => d.count));
+  const body = `
+<header class="page-head">
+  <div><h1>Tableau de bord</h1><p class="muted">${esc(fmtDateLong(today))}</p></div>
+  <a class="btn btn-primary" href="/admin/rdv/nouveau">${icon('plus')} Nouveau rendez-vous</a>
+</header>
+
+<section class="kpis">
+  ${kpis.map((k) => `<div class="kpi"><span class="kpi-label">${k.label}</span><strong class="kpi-value">${k.value}</strong>${k.sub ? `<span class="kpi-sub">${k.sub}</span>` : ''}</div>`).join('')}
+</section>
+
+<div class="grid-2">
+  <section class="panel">
+    <header class="panel-head"><h2>Aujourd’hui</h2><a class="link" href="/admin/agenda">Agenda complet</a></header>
+    ${todayList.length ? `<table class="table table-compact">
+      <thead><tr><th>Heure</th><th>Centre</th><th>Client / véhicule</th><th>Statut</th><th></th></tr></thead>
+      <tbody>${todayList.map((b) => `<tr class="row-${b.status}">
+        <td class="nowrap"><strong>${b.start_time}</strong></td>
+        <td>${esc(centers[b.center_id].city)}</td>
+        <td><a href="/admin/rdv/${b.id}">${esc(b.last_name)} ${esc(b.first_name)}</a><br><small class="muted">${esc(b.plate)} · ${esc(b.service_name)}</small></td>
+        <td>${statusBadge(b.status)}</td>
+        <td class="nowrap">${b.status !== 'cancelled' ? statusButtons(b, session, '/admin') : ''}</td>
+      </tr>`).join('')}</tbody></table>` : '<p class="empty">Aucun rendez-vous aujourd’hui.</p>'}
+  </section>
+
+  <div class="stack">
+    <section class="panel">
+      <header class="panel-head"><h2>7 prochains jours</h2></header>
+      <div class="bars">
+        ${week.map((d) => `<a class="bar" href="/admin/agenda?semaine=${d.date}" title="${d.count} RDV">
+          <span class="bar-val">${d.count}</span>
+          <span class="bar-fill" style="height:${Math.round((d.count / maxW) * 100)}%"></span>
+          <span class="bar-lbl">${esc(fmtDateShort(d.date).split(' ').slice(0, 2).join(' '))}</span></a>`).join('')}
+      </div>
+    </section>
+    <section class="panel">
+      <header class="panel-head"><h2>Fermetures à venir</h2><a class="link" href="/admin/fermetures">Gérer</a></header>
+      ${upcomingClosures.length ? `<ul class="plain-list">${upcomingClosures.map((c) => `<li><strong>${c.center_id ? esc(centers[c.center_id].city) : 'Tous'}</strong> · ${closureLabel(c)}${c.reason ? ` — ${esc(c.reason)}` : ''}</li>`).join('')}</ul>` : '<p class="empty">Aucune fermeture programmée.</p>'}
+    </section>
+  </div>
+</div>`;
+  return adminLayout({ title: 'Tableau de bord', active: '/admin', body, session, url });
+}
+
+const closureLabel = (c) =>
+  `${c.date_from === c.date_to ? fmtDateNum(c.date_from) : `du ${fmtDateNum(c.date_from)} au ${fmtDateNum(c.date_to)}`}${c.start_time ? `, ${fmtHour(c.start_time)} – ${fmtHour(c.end_time)}` : ', journée entière'}`;
+
+// ------------------------------------------------------------------ Agenda semaine
+export function agendaPage({ session, url, centerId, monday, days, lanes, step, today }) {
+  // days: [{ date, periods:[{start,end}], closures:[], bookings:[{..., lane}] }]
+  const allPeriods = days.flatMap((d) => d.periods);
+  const dayStart = allPeriods.length ? Math.min(...allPeriods.map((p) => toMin(p.start_time))) : 8 * 60;
+  const dayEnd = allPeriods.length ? Math.max(...allPeriods.map((p) => toMin(p.end_time))) : 18 * 60;
+  const gs = Math.floor(dayStart / 60) * 60;
+  const ge = Math.ceil(dayEnd / 60) * 60;
+  const unit = 15;
+  const rows = (ge - gs) / unit;
+  const row = (t) => Math.round((toMin(t) - gs) / unit) + 1;
+  const hours = [];
+  for (let t = gs; t < ge; t += 60) hours.push(t);
+  const todayIso = today;
+
+  const col = (d) => `
+    <div class="ag-day${d.date === todayIso ? ' is-today' : ''}">
+      <div class="ag-day-head"><strong>${DAY_NAMES[isoWeekday(d.date) - 1]}</strong><span>${fmtDateNum(d.date).slice(0, 5)}</span><small>${d.bookings.filter((b) => b.status !== 'cancelled').length} RDV</small></div>
+      <div class="ag-grid" style="grid-template-rows:repeat(${rows}, var(--slot-h));grid-template-columns:repeat(${lanes}, 1fr)">
+        ${d.periods.map((p) => `<div class="ag-open" style="grid-row:${row(p.start_time)} / ${row(p.end_time)};grid-column:1 / -1"></div>`).join('')}
+        ${d.periods.flatMap((p) => {
+          const cells = [];
+          for (let t = toMin(p.start_time); t < toMin(p.end_time); t += step) {
+            cells.push(`<a class="ag-add" href="/admin/rdv/nouveau?centre=${centerId}&date=${d.date}&time=${fromMin(t)}" style="grid-row:${row(fromMin(t))} / span ${Math.max(1, step / unit)};grid-column:1 / -1" title="Ajouter un RDV à ${fromMin(t)}"><span>+ ${fromMin(t)}</span></a>`);
+          }
+          return cells;
+        }).join('')}
+        ${d.closures.map((c) => `<div class="ag-closed" style="grid-row:${c.start_time ? row(c.start_time) : 1} / ${c.start_time ? row(c.end_time) : rows + 1};grid-column:1 / -1"><span>${esc(c.reason || 'Fermé')}</span></div>`).join('')}
+        ${d.bookings.filter((b) => b.status !== 'cancelled').map((b) => `<a class="ag-bk ag-${b.status}${b.source === 'admin' ? ' ag-phone' : ''}" href="/admin/rdv/${b.id}" style="grid-row:${row(b.start_time)} / ${row(b.end_time)};grid-column:${b.lane + 1}">
+          <strong>${b.start_time} ${esc(b.last_name)}</strong><span>${esc(b.service_name)}</span><span class="ag-plate">${esc(b.plate)}</span></a>`).join('')}
+      </div>
+    </div>`;
+
+  const prev = addDays(monday, -7);
+  const next = addDays(monday, 7);
+  const qs = (m) => `?centre=${centerId}&semaine=${m}`;
+  const body = `
+<header class="page-head">
+  <div><h1>Agenda</h1><p class="muted">Semaine du ${esc(fmtDateLong(monday))}</p></div>
+  <form class="toolbar" method="get" action="/admin/agenda">
+    <div class="seg-links">${centerList.map((c) => `<a href="?centre=${c.id}&semaine=${monday}"${c.id === centerId ? ' aria-current="true"' : ''}>${esc(c.city)}</a>`).join('')}</div>
+    <a class="btn btn-icon" href="${qs(prev)}" aria-label="Semaine précédente">${icon('chevronL')}</a>
+    <a class="btn" href="?centre=${centerId}">Aujourd’hui</a>
+    <a class="btn btn-icon" href="${qs(next)}" aria-label="Semaine suivante">${icon('chevronR')}</a>
+    <input type="hidden" name="centre" value="${centerId}">
+    <input type="date" name="semaine" value="${monday}" class="input-sm" data-autosubmit aria-label="Aller à la date">
+  </form>
+</header>
+<p class="legend"><span class="lg lg-confirmed"></span>Confirmé (web) <span class="lg lg-phone"></span>Pris par téléphone <span class="lg lg-done"></span>Effectué <span class="lg lg-no_show"></span>Absent <span class="lg lg-closed"></span>Fermeture · ${lanes} ligne${lanes > 1 ? 's' : ''} de contrôle · cliquez sur un créneau vide pour ajouter un RDV</p>
+<div class="agenda" style="--rows:${rows}">
+  <div class="ag-times">
+    <div class="ag-day-head"></div>
+    <div class="ag-times-grid" style="grid-template-rows:repeat(${rows}, var(--slot-h))">
+      ${hours.map((t) => `<span style="grid-row:${(t - gs) / unit + 1} / span 4">${fmtHour(fromMin(t))}</span>`).join('')}
+    </div>
+  </div>
+  <div class="ag-days">${days.map(col).join('')}</div>
+</div>`;
+  return adminLayout({ title: 'Agenda', active: '/admin/agenda', body, session, url, wide: true });
+}
+
+// ------------------------------------------------------------------ Liste RDV
+export function bookingsListPage({ session, url, rows, total, page, pages, filters }) {
+  const qs = new URLSearchParams(filters);
+  const body = `
+<header class="page-head">
+  <div><h1>Rendez-vous</h1><p class="muted">${total} résultat${total > 1 ? 's' : ''}</p></div>
+  <div class="head-actions">
+    <a class="btn" href="/admin/rdv.csv?${qs}">${icon('download')} Export CSV</a>
+    <a class="btn btn-primary" href="/admin/rdv/nouveau">${icon('plus')} Nouveau</a>
+  </div>
+</header>
+<form class="filters panel" method="get">
+  <label class="field"><span>Recherche</span><input name="q" value="${esc(filters.q)}" placeholder="Nom, téléphone, immatriculation, réf."></label>
+  <label class="field"><span>Centre</span>${centerSelect('centre', filters.centre, { all: true, required: false })}</label>
+  <label class="field"><span>Statut</span><select name="statut"><option value="">Tous</option>${Object.entries(STATUS).map(([k, l]) => `<option value="${k}"${filters.statut === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+  <label class="field"><span>Du</span><input type="date" name="du" value="${esc(filters.du)}"></label>
+  <label class="field"><span>Au</span><input type="date" name="au" value="${esc(filters.au)}"></label>
+  <div class="filters-actions"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/admin/rdv">Réinitialiser</a></div>
+</form>
+<section class="panel panel-flush">
+  ${rows.length ? `<div class="table-wrap"><table class="table">
+    <thead><tr><th>Date</th><th>Centre</th><th>Client</th><th>Véhicule</th><th>Prestation</th><th class="num">Prix</th><th>Statut</th><th>Source</th></tr></thead>
+    <tbody>${rows.map((b) => `<tr class="row-${b.status} row-link" data-href="/admin/rdv/${b.id}">
+      <td class="nowrap"><a href="/admin/rdv/${b.id}"><strong>${fmtDateNum(b.date)}</strong> ${b.start_time}</a><br><small class="muted">${esc(b.ref)}</small></td>
+      <td>${esc(centers[b.center_id].city)}</td>
+      <td>${esc(b.last_name)} ${esc(b.first_name)}<br><small class="muted">${esc(b.phone)}</small></td>
+      <td><span class="plate">${esc(b.plate) || '—'}</span>${b.vehicle ? `<br><small class="muted">${esc(b.vehicle)}</small>` : ''}</td>
+      <td>${esc(b.service_name)}</td>
+      <td class="num">${euros(b.price_cents)}</td>
+      <td>${statusBadge(b.status)}</td>
+      <td><small>${b.source === 'admin' ? 'Téléphone' : 'Web'}</small></td>
+    </tr>`).join('')}</tbody></table></div>` : '<p class="empty">Aucun rendez-vous ne correspond à ces critères.</p>'}
+</section>
+${pages > 1 ? `<nav class="pager">${Array.from({ length: pages }, (_, i) => i + 1).map((p) => {
+    qs.set('page', p);
+    return `<a href="?${qs}"${p === page ? ' aria-current="page"' : ''}>${p}</a>`;
+  }).join('')}</nav>` : ''}`;
+  return adminLayout({ title: 'Rendez-vous', active: '/admin/rdv', body, session, url });
+}
+
+// ------------------------------------------------------------------ Fiche RDV
+export function bookingFormPage({ session, url, b, services, error, isNew }) {
+  const body = `
+<header class="page-head">
+  <div>
+    <p class="muted"><a href="/admin/agenda?centre=${esc(b.center_id || 'selestat')}${b.date ? `&semaine=${b.date}` : ''}">${icon('chevronL', 'ic ic-sm')} Agenda</a></p>
+    <h1>${isNew ? 'Nouveau rendez-vous' : `Rendez-vous ${esc(b.ref)}`}</h1>
+    ${isNew ? '' : `<p class="muted">${statusBadge(b.status)} · créé le ${esc(new Date(b.created_at + 'Z').toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }))} · ${b.source === 'admin' ? 'saisi par le centre' : 'réservé en ligne'}</p>`}
+  </div>
+  ${isNew ? '' : `<a class="btn" href="/rendez-vous/gerer/${esc(b.token)}" target="_blank">${icon('external')} Page client</a>`}
+</header>
+${error ? `<div class="flash flash-err" role="alert">${icon('alert')} ${esc(error)}</div>` : ''}
+<form method="post" class="panel form-panel" action="${isNew ? '/admin/rdv/nouveau' : `/admin/rdv/${b.id}`}">
+  ${csrfField(session)}
+  <h2 class="form-section">Créneau</h2>
+  <div class="form-grid form-grid-4">
+    <label class="field"><span>Centre</span>${centerSelect('centre', b.center_id)}</label>
+    <label class="field"><span>Prestation</span><select name="prestation" required>${services.map((s) => `<option value="${s.id}"${b.service_id === s.id ? ' selected' : ''}>${esc(s.name)} (${s.duration_min} min · ${euros(s.price_cents)})${s.active ? '' : ' — désactivée'}</option>`).join('')}</select></label>
+    <label class="field"><span>Date</span><input type="date" name="date" value="${esc(b.date)}" required></label>
+    <label class="field"><span>Heure</span><input type="time" name="time" value="${esc(b.start_time)}" step="300" required></label>
+  </div>
+  <label class="check"><input type="checkbox" name="force" value="1"> Forcer même si le créneau est complet ou hors horaires</label>
+  ${isNew ? '' : `<div class="form-grid form-grid-4">
+    <label class="field"><span>Statut</span><select name="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}"${b.status === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="field"><span>Prix facturé (€)</span><input name="price" inputmode="decimal" value="${(b.price_cents / 100).toFixed(2).replace('.', ',')}"></label>
+  </div>`}
+  <h2 class="form-section">Client et véhicule</h2>
+  <div class="form-grid form-grid-3">
+    <label class="field"><span>Nom</span><input name="last_name" value="${esc(b.last_name)}" required maxlength="60"></label>
+    <label class="field"><span>Prénom</span><input name="first_name" value="${esc(b.first_name)}" maxlength="60"></label>
+    <label class="field"><span>Téléphone</span><input name="phone" type="tel" value="${esc(b.phone)}" maxlength="20"></label>
+    <label class="field"><span>E-mail</span><input name="email" type="email" value="${esc(b.email)}" maxlength="120"></label>
+    <label class="field"><span>Immatriculation</span><input name="plate" value="${esc(b.plate)}" maxlength="12" class="input-plate"></label>
+    <label class="field"><span>Énergie</span><select name="fuel"><option value="">—</option>${FUELS.map((f) => `<option${b.fuel === f ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
+    <label class="field field-span-3"><span>Marque / modèle</span><input name="vehicle" value="${esc(b.vehicle)}" maxlength="80"></label>
+    <label class="field field-span-3"><span>Notes internes</span><textarea name="notes" rows="3" maxlength="500">${esc(b.notes)}</textarea></label>
+  </div>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">${isNew ? 'Créer le rendez-vous' : 'Enregistrer'}</button>
+    <a class="btn" href="/admin/agenda?centre=${esc(b.center_id || 'selestat')}">Retour</a>
+  </div>
+</form>
+${isNew ? '' : `<form method="post" action="/admin/rdv/${b.id}/supprimer" class="danger-zone" data-confirm="Supprimer définitivement ce rendez-vous ? Préférez le statut « Annulé » pour garder une trace.">
+  ${csrfField(session)}<button class="btn btn-danger-ghost" type="submit">Supprimer définitivement</button>
+</form>`}`;
+  return adminLayout({ title: isNew ? 'Nouveau rendez-vous' : `RDV ${b.ref}`, active: '/admin/rdv', body, session, url });
+}
+
+// ------------------------------------------------------------------ Horaires
+export function schedulePage({ session, url, data }) {
+  const timeIn = (name, v) => `<input type="time" name="${name}" value="${esc(v || '')}" step="300" class="input-sm">`;
+  const body = `
+<header class="page-head"><div><h1>Horaires et capacité</h1><p class="muted">Ces réglages définissent les créneaux proposés en ligne. Les rendez-vous existants ne sont pas modifiés.</p></div></header>
+${data.map(({ center, row, week }) => `
+<form method="post" class="panel form-panel" action="/admin/horaires/${center.id}">
+  ${csrfField(session)}
+  <header class="panel-head"><h2>${esc(center.name)}</h2>
+    <label class="switch"><input type="checkbox" name="online" value="1"${row.online ? ' checked' : ''}><span>Réservation en ligne active</span></label>
+  </header>
+  <div class="form-grid form-grid-4">
+    <label class="field"><span>Lignes de contrôle (RDV simultanés)</span><input type="number" name="lanes" min="1" max="6" value="${row.lanes}"></label>
+    <label class="field"><span>Pas entre deux créneaux</span><select name="slot_step">${[10, 15, 20, 30, 45, 60].map((n) => `<option value="${n}"${row.slot_step === n ? ' selected' : ''}>${n} min</option>`).join('')}</select></label>
+    <label class="field"><span>Délai minimum avant RDV</span><select name="min_notice_hours">${[0, 1, 2, 3, 4, 12, 24, 48].map((n) => `<option value="${n}"${row.min_notice_hours === n ? ' selected' : ''}>${n ? `${n} h` : 'Aucun'}</option>`).join('')}</select></label>
+    <label class="field"><span>Réservation jusqu’à</span><select name="max_days_ahead">${[14, 30, 45, 60, 90, 120, 180].map((n) => `<option value="${n}"${row.max_days_ahead === n ? ' selected' : ''}>${n} jours</option>`).join('')}</select></label>
+  </div>
+  <div class="table-wrap"><table class="table sched">
+    <thead><tr><th>Jour</th><th>Ouvert</th><th>Matin</th><th>Après-midi</th></tr></thead>
+    <tbody>${week.map((d) => {
+      const [p1, p2] = d.raw;
+      return `<tr data-day>
+        <th scope="row">${d.day}</th>
+        <td><label class="switch switch-sm"><input type="checkbox" name="d${d.weekday}_open" value="1"${d.raw.length ? ' checked' : ''}><span class="sr">Ouvert le ${d.day}</span></label></td>
+        <td class="nowrap">${timeIn(`d${d.weekday}_a1`, p1?.start_time || '08:00')} – ${timeIn(`d${d.weekday}_a2`, p1?.end_time || '12:00')}</td>
+        <td class="nowrap">${timeIn(`d${d.weekday}_b1`, p2?.start_time || '')} – ${timeIn(`d${d.weekday}_b2`, p2?.end_time || '')} <small class="muted">vide = journée continue</small></td>
+      </tr>`;
+    }).join('')}</tbody>
+  </table></div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Enregistrer ${esc(center.city)}</button></div>
+</form>`).join('')}`;
+  return adminLayout({ title: 'Horaires', active: '/admin/horaires', body, session, url });
+}
+
+// ------------------------------------------------------------------ Fermetures
+export function closuresPage({ session, url, upcoming, past, today }) {
+  const row = (c, del = true) => `<tr>
+    <td>${c.center_id ? esc(centers[c.center_id].city) : '<strong>Tous</strong>'}</td>
+    <td>${closureLabel(c)}</td>
+    <td>${esc(c.reason) || '<span class="muted">—</span>'}</td>
+    <td class="num">${c.affected ? `<a class="badge badge-warn" href="/admin/rdv?statut=confirmed&du=${c.date_from}&au=${c.date_to}${c.center_id ? `&centre=${c.center_id}` : ''}">${c.affected} RDV à prévenir</a>` : ''}</td>
+    <td class="num">${del ? `<form method="post" action="/admin/fermetures/${c.id}/supprimer" data-confirm="Supprimer cette fermeture ?">${csrfField(session)}<button class="btn btn-xs btn-danger-ghost">Supprimer</button></form>` : ''}</td>
+  </tr>`;
+  const body = `
+<header class="page-head"><div><h1>Fermetures et indisponibilités</h1><p class="muted">Jours fériés, congés, formation, maintenance d’une ligne… Les créneaux concernés disparaissent de la réservation en ligne.</p></div></header>
+<form method="post" class="panel form-panel" action="/admin/fermetures">
+  ${csrfField(session)}
+  <h2 class="form-section">Ajouter une fermeture</h2>
+  <div class="form-grid form-grid-4">
+    <label class="field"><span>Centre</span>${centerSelect('centre', '', { all: 'Tous les centres', required: false })}</label>
+    <label class="field"><span>Du</span><input type="date" name="du" value="${today}" required></label>
+    <label class="field"><span>Au</span><input type="date" name="au" value="${today}" required></label>
+    <label class="field"><span>Motif</span><input name="reason" maxlength="80" placeholder="Jour férié, congés…"></label>
+  </div>
+  <div class="form-grid form-grid-4">
+    <label class="field"><span>De (optionnel)</span><input type="time" name="debut" step="300"></label>
+    <label class="field"><span>À (optionnel)</span><input type="time" name="fin" step="300"></label>
+  </div>
+  <p class="small muted">Laissez les heures vides pour fermer la journée entière. Avec des heures, seule cette plage est bloquée (chaque jour de la période).</p>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Ajouter</button></div>
+</form>
+<section class="panel panel-flush">
+  <header class="panel-head"><h2>À venir</h2></header>
+  ${upcoming.length ? `<div class="table-wrap"><table class="table"><thead><tr><th>Centre</th><th>Période</th><th>Motif</th><th></th><th></th></tr></thead><tbody>${upcoming.map((c) => row(c)).join('')}</tbody></table></div>` : '<p class="empty">Aucune fermeture programmée.</p>'}
+</section>
+${past.length ? `<details class="panel"><summary>Fermetures passées (${past.length})</summary><div class="table-wrap"><table class="table"><tbody>${past.map((c) => row(c)).join('')}</tbody></table></div></details>` : ''}`;
+  return adminLayout({ title: 'Fermetures', active: '/admin/fermetures', body, session, url });
+}
+
+// ------------------------------------------------------------------ Tarifs
+export function servicesPage({ session, url, services }) {
+  const durations = [15, 20, 30, 45, 60, 75, 90, 120];
+  const body = `
+<header class="page-head"><div><h1>Tarifs et prestations</h1><p class="muted">Les prix sont mis à jour immédiatement sur le site (pages tarifs, centres, données Google). Les RDV déjà pris conservent leur prix.</p></div></header>
+<form method="post" class="panel panel-flush" action="/admin/tarifs">
+  ${csrfField(session)}
+  <div class="table-wrap"><table class="table svc">
+    <thead><tr><th>Ordre</th><th>Prestation</th><th>Prix TTC (€)</th><th>Durée</th><th>En ligne</th></tr></thead>
+    <tbody>${services.map((s) => `<tr>
+      <td><input type="number" name="${s.id}__sort" value="${s.sort}" class="input-xs" min="0" max="99"></td>
+      <td><input name="${s.id}__name" value="${esc(s.name)}" maxlength="60" required class="input-strong"><textarea name="${s.id}__description" rows="2" maxlength="240">${esc(s.description)}</textarea><small class="muted">Code : ${esc(s.id)}</small></td>
+      <td><input name="${s.id}__price" value="${(s.price_cents / 100).toFixed(2).replace('.', ',')}" inputmode="decimal" class="input-sm" required></td>
+      <td><select name="${s.id}__duration">${durations.map((d) => `<option value="${d}"${s.duration_min === d ? ' selected' : ''}>${d} min</option>`).join('')}</select></td>
+      <td><label class="switch switch-sm"><input type="checkbox" name="${s.id}__active" value="1"${s.active ? ' checked' : ''}><span class="sr">Active</span></label></td>
+    </tr>`).join('')}</tbody>
+  </table></div>
+  <div class="form-actions form-actions-pad"><button class="btn btn-primary" type="submit">Enregistrer les tarifs</button></div>
+</form>
+<form method="post" class="panel form-panel" action="/admin/tarifs/ajouter">
+  ${csrfField(session)}
+  <h2 class="form-section">Ajouter une prestation</h2>
+  <div class="form-grid form-grid-4">
+    <label class="field"><span>Nom</span><input name="name" required maxlength="60" placeholder="Ex. Véhicule de société"></label>
+    <label class="field"><span>Prix TTC (€)</span><input name="price" required inputmode="decimal" placeholder="79,00"></label>
+    <label class="field"><span>Durée</span><select name="duration">${durations.map((d) => `<option value="${d}"${d === 45 ? ' selected' : ''}>${d} min</option>`).join('')}</select></label>
+    <label class="field"><span>Description</span><input name="description" maxlength="240"></label>
+  </div>
+  <div class="form-actions"><button class="btn" type="submit">${icon('plus')} Ajouter</button></div>
+</form>`;
+  return adminLayout({ title: 'Tarifs', active: '/admin/tarifs', body, session, url });
+}
+
+// ------------------------------------------------------------------ Compte
+export function accountPage({ session, url, username, error }) {
+  const body = `
+<header class="page-head"><div><h1>Compte</h1><p class="muted">Connecté en tant que <strong>${esc(username)}</strong></p></div></header>
+${error ? `<div class="flash flash-err">${esc(error)}</div>` : ''}
+<form method="post" class="panel form-panel form-narrow" action="/admin/compte">
+  ${csrfField(session)}
+  <h2 class="form-section">Changer le mot de passe</h2>
+  <label class="field"><span>Mot de passe actuel</span><input type="password" name="current" autocomplete="current-password" required></label>
+  <label class="field"><span>Nouveau mot de passe (10 caractères minimum)</span><input type="password" name="next" autocomplete="new-password" minlength="10" required></label>
+  <label class="field"><span>Confirmation</span><input type="password" name="confirm" autocomplete="new-password" minlength="10" required></label>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Mettre à jour</button></div>
+</form>`;
+  return adminLayout({ title: 'Compte', active: '/admin/compte', body, session, url });
+}

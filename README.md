@@ -1,0 +1,69 @@
+# Autosur Contrôle Technique — Sélestat & Colmar
+
+Site vitrine optimisé pour le référencement local, avec prise de rendez-vous en ligne et espace d'administration.
+Il ne dépend d'aucun paquet npm : Node.js ≥ 22.13 suffit, avec SQLite intégré.
+
+## Démarrer
+
+```bash
+ADMIN_PASSWORD="un-mot-de-passe-solide" npm start     # http://localhost:3000
+npm run demo                                          # (facultatif) charge des RDV fictifs
+```
+
+Admin : `/admin` (identifiant `admin`). Si `ADMIN_PASSWORD` n'est pas défini au premier lancement, un mot de passe est généré et affiché dans la console.
+
+## Variables d'environnement
+
+| Variable | Rôle |
+|---|---|
+| `BASE_URL` | URL publique, ex. `https://www.votre-domaine.fr`. Elle sert aux balises canonical, au sitemap et aux données schema.org. **Obligatoire en production.** |
+| `PORT` | Port d'écoute (3000 par défaut) |
+| `NODE_ENV=production` | Active le cookie `Secure` et le cache des fichiers statiques |
+| `TRUST_PROXY=1` | À activer derrière Nginx ou Caddy, pour lire l'IP réelle et limiter le débit |
+| `DATA_DIR` | Dossier de la base SQLite (`./data` par défaut) : **à sauvegarder** |
+
+## À personnaliser avant la mise en ligne
+
+`src/config.js` : nom, adresses, téléphones, e-mails, numéros d'agrément, coordonnées GPS, communes desservies, mentions légales.
+Les horaires, tarifs, capacités et fermetures se gèrent dans l'admin.
+
+## Fonctionnalités
+
+**Site public**
+- Pages : accueil, page de chaque centre, tarifs, guide du contrôle, contre-visite, FAQ, contact et mentions légales.
+- SEO : balises title, description et canonical uniques, Open Graph, sitemap.xml et robots.txt.
+- Données structurées JSON-LD : `AutoRepair` avec horaires issus de la base, `OfferCatalog` (prix), `FAQPage` et `BreadcrumbList`.
+- Rendu côté serveur, sans framework JS. Pages légères et accessibles (clavier, contrastes, `prefers-reduced-motion`).
+- Prise de RDV en 4 étapes : centre, véhicule, calendrier avec créneaux en temps réel, coordonnées.
+- Page de confirmation avec export agenda (.ics) et annulation par le client, possible jusqu'à 2 h avant le RDV.
+- Anti-spam : pot de miel, délai minimal de saisie, limitation de débit, contrôle d'origine.
+
+**Admin**
+- Tableau de bord : RDV du jour, taux de remplissage, chiffre d'affaires prévu et encaissé, 7 prochains jours.
+- Agenda hebdomadaire par centre, une colonne par ligne de contrôle. Un clic sur un créneau vide crée un RDV pris par téléphone.
+- Fiche RDV : déplacement, changement de prestation et de prix, statut (confirmé, effectué, absent, annulé). Option « forcer » pour un RDV en surnombre.
+- Liste avec recherche (nom, téléphone, plaque, référence), filtres et export CSV compatible Excel.
+- Horaires par jour (matin et après-midi), nombre de lignes, pas des créneaux, délai minimum, horizon de réservation, activation ou suspension de la réservation en ligne.
+- Fermetures : journée entière ou plage horaire, par centre ou pour tous. Les RDV à prévenir sont signalés.
+- Tarifs et prestations modifiables : la mise à jour est immédiate sur le site et dans les données Google.
+- Sécurité : mot de passe haché avec scrypt, session HttpOnly, protection CSRF, limitation des tentatives de connexion.
+
+## Déploiement (VPS)
+
+```bash
+# derrière Caddy/Nginx en HTTPS
+BASE_URL=https://www.exemple.fr NODE_ENV=production TRUST_PROXY=1 ADMIN_PASSWORD=... node --disable-warning=ExperimentalWarning server.js
+```
+Utilisez systemd ou pm2 pour le redémarrage automatique, et sauvegardez chaque jour `data/ct.sqlite`.
+
+## Pistes suivantes
+- E-mail ou SMS de confirmation et de rappel la veille (SMTP, Brevo, Twilio…).
+- Vraies photos des centres sur les pages des centres, avec texte alternatif.
+- Fiches Google Business Profile reliées aux pages `/controle-technique-selestat` et `/controle-technique-colmar`.
+
+## Informations Autosur à compléter (src/config.js)
+- Colmar : adresse, téléphone, coordonnées GPS.
+- Numéros d'agrément des deux centres, raison sociale, SIRET et RCS (mentions légales).
+- Logo officiel Autosur, fourni par le réseau : déposez-le dans `public/img/`, puis renseignez `site.logo`.
+- Tarifs actuels et horaires exacts : à régler dans l'admin.
+- Note Google (`site.googleRating`) : à mettre à jour de temps en temps.

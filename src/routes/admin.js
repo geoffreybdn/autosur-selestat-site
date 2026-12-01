@@ -1,0 +1,402 @@
+import crypto from 'node:crypto';
+import { centers, centerList, STATUS } from '../config.js';
+import { db, tx, getService, getCenterRow, listServices, scheduleFor, bookingsOn, closuresOn, newRef, newToken, verifyPassword, hashPassword } from '../db.js';
+import { html, redirect, send, readBody, parseForm, parseCookies, rateLimited, clientIp } from '../http.js';
+import * as V from '../views/admin.js';
+import { validateBooking } from './public.js';
+import { weekHours, fits } from '../slots.js';
+import { parisNow, isDate, isTime, addDays, mondayOf, toMin, fromMin, euros } from '../time.js';
+
+const SESSION_TTL = 12 * 3600 * 1000;
+const SECURE = process.env.NODE_ENV === 'production';
+const cookie = (v, maxAge) => `ct_admin=${v}; Path=/admin; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${SECURE ? '; Secure' : ''}`;
+
+function getSession(req) {
+  const token = parseCookies(req.headers.cookie).ct_admin;
+  if (!token) return null;
+  const s = db.prepare('SELECT s.*, a.username FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE token = ?').get(token);
+  if (!s || s.expires_at < Date.now()) return null;
+  return s;
+}
+
+/** Enveloppe : authentification + CSRF + lecture du formulaire. */
+function guard(handler) {
+  return async (req, res, ctx) => {
+    const session = getSession(req);
+    if (!session) return redirect(res, `/admin/login?next=${encodeURIComponent(ctx.url.pathname + ctx.url.search)}`);
+    let form = {};
+    if (req.method === 'POST') {
+      form = parseForm(await readBody(req));
+      const a = Buffer.from(String(form.csrf || ''));
+      const b = Buffer.from(session.csrf);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return send(res, 403, 'Jeton de sécurité invalide. Rechargez la page.', { 'Content-Type': 'text/plain; charset=utf-8' });
+    }
+    return handler(req, res, { ...ctx, session, form });
+  };
+}
+
+const parsePrice = (s) => {
+  const n = Number(String(s).replace(/\s|€/g, '').replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 && n < 10000 ? Math.round(n * 100) : null;
+};
+
+const BOOKING_SELECT = 'SELECT b.*, s.name AS service_name FROM bookings b JOIN services s ON s.id = b.service_id';
+
+export function adminRoutes(r) {
+  // ---------------- Connexion ----------------
+  r.get('/admin/login', (req, res, { url }) => {
+    if (getSession(req)) return redirect(res, '/admin');
+    html(res, V.loginPage({ next: url.searchParams.get('next') || '/admin' }));
+  });
+
+  r.post('/admin/login', async (req, res) => {
+    const f = parseForm(await readBody(req));
+    const next = /^\/admin(\/|$|\?)/.test(f.next || '') ? f.next : '/admin';
+    if (rateLimited('login:' + clientIp(req), 8, 15 * 60 * 1000)) {
+      return html(res, V.loginPage({ error: 'Trop de tentatives. Réessayez dans 15 minutes.', next }), 429);
+    }
+    const a = db.prepare('SELECT * FROM admins WHERE username = ?').get(String(f.username || '').trim());
+    if (!a || !verifyPassword(String(f.password || ''), a.pass_hash)) {
+      return html(res, V.loginPage({ error: 'Identifiant ou mot de passe incorrect.', next }), 401);
+    }
+    const token = crypto.randomBytes(32).toString('base64url');
+    db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+    db.prepare('INSERT INTO sessions (token, admin_id, csrf, expires_at) VALUES (?, ?, ?, ?)')
+      .run(token, a.id, crypto.randomBytes(24).toString('base64url'), Date.now() + SESSION_TTL);
+    redirect(res, next, 303, { 'Set-Cookie': cookie(token, SESSION_TTL / 1000) });
+  });
+
+  r.post('/admin/logout', guard((req, res, { session }) => {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(session.token);
+    redirect(res, '/admin/login', 303, { 'Set-Cookie': cookie('', 0) });
+  }));
+
+  // ---------------- Tableau de bord ----------------
+  r.get('/admin', guard((req, res, { session, url }) => {
+    const { date: today } = parisNow();
+    const monday = mondayOf(today);
+    const sunday = addDays(monday, 6);
+    const todayList = db.prepare(`${BOOKING_SELECT} WHERE b.date = ? ORDER BY b.start_time, b.center_id`).all(today);
+    const active = todayList.filter((b) => b.status !== 'cancelled');
+    const weekRows = db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(price_cents), 0) AS ca FROM bookings WHERE date BETWEEN ? AND ? AND status != 'cancelled'").get(monday, sunday);
+    const doneWeek = db.prepare("SELECT COALESCE(SUM(price_cents), 0) AS ca FROM bookings WHERE date BETWEEN ? AND ? AND status = 'done'").get(monday, sunday);
+    const noShow = db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE date BETWEEN ? AND ? AND status = 'no_show'").get(addDays(today, -30), today);
+
+    // Taux de remplissage du jour : minutes réservées / minutes disponibles (× lignes)
+    let cap = 0;
+    let used = 0;
+    for (const c of centerList) {
+      const row = getCenterRow(c.id);
+      if (closuresOn(c.id, today).some((x) => !x.start_time)) continue;
+      const periods = scheduleFor(c.id).filter((p) => p.weekday === ((new Date(today + 'T00:00:00Z').getUTCDay() + 6) % 7) + 1);
+      cap += periods.reduce((s, p) => s + toMin(p.end_time) - toMin(p.start_time), 0) * row.lanes;
+      used += active.filter((b) => b.center_id === c.id).reduce((s, b) => s + toMin(b.end_time) - toMin(b.start_time), 0);
+    }
+    const perCenter = centerList.map((c) => `${c.city} ${active.filter((b) => b.center_id === c.id).length}`).join(' · ');
+
+    const kpis = [
+      { label: 'RDV aujourd’hui', value: active.length, sub: perCenter },
+      { label: 'Remplissage du jour', value: cap ? `${Math.round((used / cap) * 100)} %` : '—', sub: cap ? `${Math.round(used / 60)} h réservées sur ${Math.round(cap / 60)} h` : 'Centres fermés' },
+      { label: 'RDV cette semaine', value: weekRows.n, sub: `${euros(weekRows.ca)} prévus` },
+      { label: 'Encaissé cette semaine', value: euros(doneWeek.ca), sub: `${noShow.n} absence${noShow.n > 1 ? 's' : ''} sur 30 jours` },
+    ];
+    const week = Array.from({ length: 7 }, (_, i) => {
+      const d = addDays(today, i);
+      return { date: d, count: db.prepare("SELECT COUNT(*) AS n FROM bookings WHERE date = ? AND status != 'cancelled'").get(d).n };
+    });
+    const upcomingClosures = db.prepare('SELECT * FROM closures WHERE date_to >= ? ORDER BY date_from LIMIT 5').all(today);
+    html(res, V.dashboardPage({ session, url, today, kpis, todayList, week, upcomingClosures }));
+  }));
+
+  // ---------------- Agenda ----------------
+  r.get('/admin/agenda', guard((req, res, { session, url }) => {
+    const centerId = centers[url.searchParams.get('centre')] ? url.searchParams.get('centre') : centerList[0].id;
+    const { date: today } = parisNow();
+    const pick = url.searchParams.get('semaine');
+    const monday = mondayOf(isDate(pick) ? pick : today);
+    const row = getCenterRow(centerId);
+    const sched = scheduleFor(centerId);
+    let days = Array.from({ length: 7 }, (_, i) => {
+      const date = addDays(monday, i);
+      const bookings = db.prepare(`${BOOKING_SELECT} WHERE b.center_id = ? AND b.date = ? ORDER BY b.start_time, b.id`).all(centerId, date);
+      return { date, periods: sched.filter((p) => p.weekday === i + 1), closures: closuresOn(centerId, date), bookings: assignLanes(bookings, row.lanes) };
+    });
+    // Le dimanche n'est affiché que s'il y a des horaires ou des RDV
+    if (!days[6].periods.length && !days[6].bookings.some((b) => b.status !== 'cancelled')) days = days.slice(0, 6);
+    const lanes = Math.max(row.lanes, ...days.flatMap((d) => d.bookings.map((b) => b.lane + 1)), 1);
+    html(res, V.agendaPage({ session, url, centerId, monday, days, lanes, step: row.slot_step, today }));
+  }));
+
+  // ---------------- Liste ----------------
+  const listQuery = (url) => {
+    const f = {
+      q: (url.searchParams.get('q') || '').trim(),
+      centre: centers[url.searchParams.get('centre')] ? url.searchParams.get('centre') : '',
+      statut: STATUS[url.searchParams.get('statut')] ? url.searchParams.get('statut') : '',
+      du: isDate(url.searchParams.get('du')) ? url.searchParams.get('du') : '',
+      au: isDate(url.searchParams.get('au')) ? url.searchParams.get('au') : '',
+    };
+    const where = [];
+    const args = [];
+    if (f.q) {
+      where.push("(b.last_name LIKE ? OR b.first_name LIKE ? OR b.phone LIKE ? OR replace(b.plate, '-', '') LIKE ? OR b.ref LIKE ? OR b.email LIKE ?)");
+      const like = `%${f.q}%`;
+      args.push(like, like, `%${f.q.replace(/\s/g, '')}%`, `%${f.q.replace(/[-\s]/g, '').toUpperCase()}%`, like, like);
+    }
+    if (f.centre) { where.push('b.center_id = ?'); args.push(f.centre); }
+    if (f.statut) { where.push('b.status = ?'); args.push(f.statut); }
+    if (f.du) { where.push('b.date >= ?'); args.push(f.du); }
+    if (f.au) { where.push('b.date <= ?'); args.push(f.au); }
+    return { f, sql: where.length ? `WHERE ${where.join(' AND ')}` : '', args };
+  };
+
+  r.get('/admin/rdv', guard((req, res, { session, url }) => {
+    const { f, sql, args } = listQuery(url);
+    const total = db.prepare(`SELECT COUNT(*) AS n FROM bookings b ${sql}`).get(...args).n;
+    const per = 50;
+    const pages = Math.max(1, Math.ceil(total / per));
+    const page = Math.min(pages, Math.max(1, Number(url.searchParams.get('page')) || 1));
+    const order = f.du || f.au || f.q ? 'b.date, b.start_time' : 'b.date DESC, b.start_time DESC';
+    const rows = db.prepare(`${BOOKING_SELECT} ${sql} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...args, per, (page - 1) * per);
+    html(res, V.bookingsListPage({ session, url, rows, total, page, pages, filters: f }));
+  }));
+
+  r.get('/admin/rdv.csv', guard((req, res, { url }) => {
+    const { sql, args } = listQuery(url);
+    const rows = db.prepare(`${BOOKING_SELECT} ${sql} ORDER BY b.date, b.start_time`).all(...args);
+    const cols = ['ref', 'date', 'start_time', 'center_id', 'service_name', 'price', 'status', 'last_name', 'first_name', 'phone', 'email', 'plate', 'vehicle', 'fuel', 'source', 'notes'];
+    const cell = (v) => {
+      let s = String(v ?? '');
+      if (/^[=+\-@]/.test(s)) s = `'${s}`; // évite l'injection de formules dans Excel
+      return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csv = '﻿' + [cols.join(';'), ...rows.map((b) => cols.map((c) => cell(c === 'price' ? (b.price_cents / 100).toFixed(2).replace('.', ',') : c === 'status' ? STATUS[b.status] : b[c])).join(';'))].join('\r\n');
+    send(res, 200, csv, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="rendez-vous-${parisNow().date}.csv"` });
+  }));
+
+  // ---------------- Création / édition ----------------
+  r.get('/admin/rdv/nouveau', guard((req, res, { session, url }) => {
+    const q = url.searchParams;
+    const b = {
+      center_id: centers[q.get('centre')] ? q.get('centre') : centerList[0].id,
+      service_id: 'vl', date: isDate(q.get('date')) ? q.get('date') : parisNow().date, start_time: isTime(q.get('time')) ? q.get('time') : '',
+      first_name: '', last_name: '', phone: '', email: '', plate: '', vehicle: '', fuel: '', notes: '',
+    };
+    html(res, V.bookingFormPage({ session, url, b, services: listServices(true), isNew: true }));
+  }));
+
+  r.post('/admin/rdv/nouveau', guard((req, res, { session, url, form }) => {
+    const result = saveBooking(null, form);
+    if (result.error) return html(res, V.bookingFormPage({ session, url, b: formToBooking(form), services: listServices(true), isNew: true, error: result.error }), 422);
+    redirect(res, `/admin/agenda?centre=${form.centre}&semaine=${form.date}&ok=created`);
+  }));
+
+  r.get('/admin/rdv/:id', guard((req, res, { session, url, params }) => {
+    const b = db.prepare(`${BOOKING_SELECT} WHERE b.id = ?`).get(Number(params.id));
+    if (!b) return redirect(res, '/admin/rdv?err=' + encodeURIComponent('Rendez-vous introuvable.'));
+    html(res, V.bookingFormPage({ session, url, b, services: listServices(true), isNew: false }));
+  }));
+
+  r.post('/admin/rdv/:id', guard((req, res, { session, url, params, form }) => {
+    const existing = db.prepare(`${BOOKING_SELECT} WHERE b.id = ?`).get(Number(params.id));
+    if (!existing) return redirect(res, '/admin/rdv');
+    const result = saveBooking(existing, form);
+    if (result.error) {
+      return html(res, V.bookingFormPage({ session, url, b: { ...existing, ...formToBooking(form) }, services: listServices(true), isNew: false, error: result.error }), 422);
+    }
+    redirect(res, `/admin/rdv/${existing.id}?ok=saved`);
+  }));
+
+  r.post('/admin/rdv/:id/statut', guard((req, res, { params, form }) => {
+    if (STATUS[form.status]) db.prepare("UPDATE bookings SET status = ?, updated_at = datetime('now') WHERE id = ?").run(form.status, Number(params.id));
+    const back = /^\/admin(\/|$|\?)/.test(form.back || '') ? form.back : '/admin';
+    redirect(res, back + (back.includes('?') ? '&' : '?') + 'ok=saved');
+  }));
+
+  r.post('/admin/rdv/:id/supprimer', guard((req, res, { params }) => {
+    db.prepare('DELETE FROM bookings WHERE id = ?').run(Number(params.id));
+    redirect(res, '/admin/rdv?ok=deleted');
+  }));
+
+  // ---------------- Horaires ----------------
+  r.get('/admin/horaires', guard((req, res, { session, url }) => {
+    const data = centerList.map((c) => ({ center: c, row: getCenterRow(c.id), week: weekHours(c.id) }));
+    html(res, V.schedulePage({ session, url, data }));
+  }));
+
+  r.post('/admin/horaires/:centre', guard((req, res, { params, form }) => {
+    const id = params.centre;
+    if (!centers[id]) return redirect(res, '/admin/horaires');
+    const periods = [];
+    for (let d = 1; d <= 7; d++) {
+      if (!form[`d${d}_open`]) continue;
+      const pairs = [[form[`d${d}_a1`], form[`d${d}_a2`]], [form[`d${d}_b1`], form[`d${d}_b2`]]].filter(([a, b]) => a || b);
+      for (const [a, b] of pairs) {
+        if (!isTime(a) || !isTime(b) || toMin(b) <= toMin(a)) {
+          return redirect(res, `/admin/horaires?err=${encodeURIComponent(`Horaires invalides pour ${weekHours(id)[d - 1].day.toLowerCase()} (${a || '?'} – ${b || '?'}).`)}`);
+        }
+        periods.push([d, a, b]);
+      }
+      const day = periods.filter((p) => p[0] === d).sort((x, y) => toMin(x[1]) - toMin(y[1]));
+      if (day.length === 2 && toMin(day[1][1]) < toMin(day[0][2])) {
+        return redirect(res, `/admin/horaires?err=${encodeURIComponent(`Les plages du ${weekHours(id)[d - 1].day.toLowerCase()} se chevauchent.`)}`);
+      }
+    }
+    const clamp = (v, min, max, def) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : def; };
+    tx(() => {
+      db.prepare('UPDATE centers SET lanes = ?, slot_step = ?, min_notice_hours = ?, max_days_ahead = ?, online = ? WHERE id = ?').run(
+        clamp(form.lanes, 1, 6, 1), clamp(form.slot_step, 5, 120, 15), clamp(form.min_notice_hours, 0, 168, 2), clamp(form.max_days_ahead, 1, 365, 60), form.online ? 1 : 0, id);
+      db.prepare('DELETE FROM schedule WHERE center_id = ?').run(id);
+      const ins = db.prepare('INSERT INTO schedule (center_id, weekday, start_time, end_time) VALUES (?, ?, ?, ?)');
+      for (const [d, a, b] of periods) ins.run(id, d, a, b);
+    });
+    redirect(res, '/admin/horaires?ok=saved');
+  }));
+
+  // ---------------- Fermetures ----------------
+  r.get('/admin/fermetures', guard((req, res, { session, url }) => {
+    const { date: today } = parisNow();
+    const withCount = (c) => ({
+      ...c,
+      affected: db.prepare(`SELECT COUNT(*) AS n FROM bookings WHERE status = 'confirmed' AND date BETWEEN ? AND ? ${c.center_id ? 'AND center_id = ?' : ''}
+        ${c.start_time ? 'AND start_time < ? AND end_time > ?' : ''}`).get(...[c.date_from, c.date_to, ...(c.center_id ? [c.center_id] : []), ...(c.start_time ? [c.end_time, c.start_time] : [])]).n,
+    });
+    const upcoming = db.prepare('SELECT * FROM closures WHERE date_to >= ? ORDER BY date_from').all(today).map(withCount);
+    const past = db.prepare('SELECT * FROM closures WHERE date_to < ? ORDER BY date_from DESC LIMIT 50').all(today).map((c) => ({ ...c, affected: 0 }));
+    html(res, V.closuresPage({ session, url, upcoming, past, today }));
+  }));
+
+  r.post('/admin/fermetures', guard((req, res, { form }) => {
+    const center = centers[form.centre] ? form.centre : null;
+    const { du, au } = form;
+    if (!isDate(du) || !isDate(au) || au < du) return redirect(res, '/admin/fermetures?err=' + encodeURIComponent('Dates invalides.'));
+    let start = null;
+    let end = null;
+    if (form.debut || form.fin) {
+      if (!isTime(form.debut) || !isTime(form.fin) || toMin(form.fin) <= toMin(form.debut)) return redirect(res, '/admin/fermetures?err=' + encodeURIComponent('Plage horaire invalide.'));
+      start = form.debut; end = form.fin;
+    }
+    db.prepare('INSERT INTO closures (center_id, date_from, date_to, start_time, end_time, reason) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(center, du, au, start, end, String(form.reason || '').trim().slice(0, 80));
+    redirect(res, '/admin/fermetures?ok=saved');
+  }));
+
+  r.post('/admin/fermetures/:id/supprimer', guard((req, res, { params }) => {
+    db.prepare('DELETE FROM closures WHERE id = ?').run(Number(params.id));
+    redirect(res, '/admin/fermetures?ok=deleted');
+  }));
+
+  // ---------------- Tarifs ----------------
+  r.get('/admin/tarifs', guard((req, res, { session, url }) => html(res, V.servicesPage({ session, url, services: listServices(true) }))));
+
+  r.post('/admin/tarifs', guard((req, res, { form }) => {
+    const services = listServices(true);
+    for (const s of services) {
+      const price = parsePrice(form[`${s.id}__price`]);
+      if (price === null) return redirect(res, '/admin/tarifs?err=' + encodeURIComponent(`Prix invalide pour « ${s.name} ».`));
+      if (!String(form[`${s.id}__name`] || '').trim()) return redirect(res, '/admin/tarifs?err=' + encodeURIComponent('Chaque prestation doit avoir un nom.'));
+    }
+    tx(() => {
+      const up = db.prepare('UPDATE services SET name = ?, description = ?, price_cents = ?, duration_min = ?, sort = ?, active = ? WHERE id = ?');
+      for (const s of services) {
+        const dur = Number(form[`${s.id}__duration`]);
+        up.run(String(form[`${s.id}__name`]).trim().slice(0, 60), String(form[`${s.id}__description`] || '').trim().slice(0, 240),
+          parsePrice(form[`${s.id}__price`]), [15, 20, 30, 45, 60, 75, 90, 120].includes(dur) ? dur : s.duration_min,
+          Math.max(0, Math.min(99, Number(form[`${s.id}__sort`]) || 0)), form[`${s.id}__active`] ? 1 : 0, s.id);
+      }
+    });
+    redirect(res, '/admin/tarifs?ok=saved');
+  }));
+
+  r.post('/admin/tarifs/ajouter', guard((req, res, { form }) => {
+    const name = String(form.name || '').trim().slice(0, 60);
+    const price = parsePrice(form.price);
+    const dur = Number(form.duration);
+    if (!name || price === null || ![15, 20, 30, 45, 60, 75, 90, 120].includes(dur)) return redirect(res, '/admin/tarifs?err=' + encodeURIComponent('Nom, prix et durée sont requis.'));
+    let id = name.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30) || 'prestation';
+    while (getService(id)) id += '-2';
+    const sort = db.prepare('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM services').get().n;
+    db.prepare('INSERT INTO services (id, name, description, price_cents, duration_min, sort) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, name, String(form.description || '').trim().slice(0, 240), price, dur, sort);
+    redirect(res, '/admin/tarifs?ok=saved');
+  }));
+
+  // ---------------- Compte ----------------
+  r.get('/admin/compte', guard((req, res, { session, url }) => html(res, V.accountPage({ session, url, username: session.username }))));
+
+  r.post('/admin/compte', guard((req, res, { session, url, form }) => {
+    const a = db.prepare('SELECT * FROM admins WHERE id = ?').get(session.admin_id);
+    const fail = (error) => html(res, V.accountPage({ session, url, username: session.username, error }), 422);
+    if (!verifyPassword(String(form.current || ''), a.pass_hash)) return fail('Mot de passe actuel incorrect.');
+    if (String(form.next || '').length < 10) return fail('Le nouveau mot de passe doit contenir au moins 10 caractères.');
+    if (form.next !== form.confirm) return fail('La confirmation ne correspond pas.');
+    db.prepare('UPDATE admins SET pass_hash = ? WHERE id = ?').run(hashPassword(form.next), a.id);
+    db.prepare('DELETE FROM sessions WHERE admin_id = ? AND token != ?').run(a.id, session.token);
+    redirect(res, '/admin/compte?ok=pw');
+  }));
+}
+
+// ------------------------------------------------------------------ helpers
+/** Attribue une colonne (ligne de contrôle) à chaque RDV pour l'affichage. */
+function assignLanes(bookings, lanes) {
+  const ends = [];
+  for (const b of bookings) {
+    if (b.status === 'cancelled') { b.lane = 0; continue; }
+    const s = toMin(b.start_time);
+    let lane = ends.findIndex((e) => e <= s);
+    if (lane === -1) { lane = ends.length; ends.push(0); }
+    ends[lane] = toMin(b.end_time);
+    b.lane = lane;
+  }
+  return bookings;
+}
+
+function formToBooking(f) {
+  return {
+    center_id: f.centre, service_id: f.prestation, date: f.date, start_time: f.time, status: f.status || 'confirmed',
+    first_name: f.first_name || '', last_name: f.last_name || '', phone: f.phone || '', email: f.email || '',
+    plate: f.plate || '', vehicle: f.vehicle || '', fuel: f.fuel || '', notes: f.notes || '',
+    price_cents: parsePrice(f.price) ?? 0,
+  };
+}
+
+function saveBooking(existing, form) {
+  const v = validateBooking(form, { admin: true });
+  if (v.error) return v;
+  const s = getService(v.prestation);
+  const center = getCenterRow(v.centre);
+  const start = toMin(v.time);
+  const end = start + s.duration_min;
+  if (end > 24 * 60) return { error: 'Le rendez-vous dépasse minuit.' };
+
+  if (!form.force) {
+    const periods = scheduleFor(v.centre).filter((p) => p.weekday === ((new Date(v.date + 'T00:00:00Z').getUTCDay() + 6) % 7) + 1);
+    if (!periods.some((p) => start >= toMin(p.start_time) && end <= toMin(p.end_time))) {
+      return { error: 'Ce créneau est en dehors des horaires d’ouverture. Cochez « Forcer » pour l’enregistrer quand même.' };
+    }
+    const closures = closuresOn(v.centre, v.date);
+    if (closures.some((c) => !c.start_time || (start < toMin(c.end_time) && end > toMin(c.start_time)))) {
+      return { error: 'Le centre est fermé sur ce créneau. Cochez « Forcer » pour l’enregistrer quand même.' };
+    }
+    const taken = bookingsOn(v.centre, v.date, existing?.id || 0).map((b) => [toMin(b.start_time), toMin(b.end_time)]);
+    if (!fits(taken, start, end, center.lanes)) {
+      return { error: `Toutes les lignes sont occupées à ${v.time}. Cochez « Forcer » pour ajouter ce RDV en surnombre.` };
+    }
+  }
+
+  const values = [v.centre, v.prestation, v.date, v.time, fromMin(end), v.first_name, v.last_name, v.phone, v.email, v.plate, v.vehicle, v.fuel, v.notes];
+  if (existing) {
+    const status = STATUS[form.status] ? form.status : existing.status;
+    const price = parsePrice(form.price) ?? existing.price_cents;
+    // Si la prestation change et que le prix n'a pas été modifié à la main, on applique le tarif de la nouvelle prestation
+    const finalPrice = v.prestation !== existing.service_id && price === existing.price_cents ? s.price_cents : price;
+    db.prepare(`UPDATE bookings SET center_id = ?, service_id = ?, date = ?, start_time = ?, end_time = ?, first_name = ?, last_name = ?,
+      phone = ?, email = ?, plate = ?, vehicle = ?, fuel = ?, notes = ?, status = ?, price_cents = ?, updated_at = datetime('now') WHERE id = ?`)
+      .run(...values, status, finalPrice, existing.id);
+  } else {
+    db.prepare(`INSERT INTO bookings (center_id, service_id, date, start_time, end_time, first_name, last_name, phone, email, plate, vehicle, fuel, notes,
+      ref, token, price_cents, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin')`)
+      .run(...values, newRef(v.centre), newToken(), s.price_cents);
+  }
+  return { ok: true };
+}

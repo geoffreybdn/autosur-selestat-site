@@ -1,0 +1,13 @@
+{
+  "name": "ct-ried-vignoble",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Site et prise de rendez-vous — contrôle technique Sélestat & Colmar",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server.js",
+    "dev": "node --disable-warning=ExperimentalWarning --watch server.js",
+    "demo": "node --disable-warning=ExperimentalWarning scripts/demo.js"
+  }
+}

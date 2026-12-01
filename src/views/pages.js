@@ -1,0 +1,736 @@
+import { site, centers, centerList, FUELS } from '../config.js';
+import { esc } from '../http.js';
+import { icon } from './icons.js';
+import { layout } from './layout.js';
+import { listServices, minPrice } from '../db.js';
+import { weekHours, hoursSummary, openingHoursSpec, openNow } from '../slots.js';
+import { euros, fmtDateLong, fmtHour, parisNow, isoWeekday } from '../time.js';
+
+// ---------------------------------------------------------------- helpers
+const mapsUrl = (c) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${c.street}, ${c.zip} ${c.city}`)}`;
+
+function businessLd(c) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'AutoRepair',
+    '@id': `${site.baseUrl}/${c.slug}#centre`,
+    name: `${site.name} ${c.city}`,
+    ...(c.formerName ? { alternateName: `${c.formerName} ${c.city}` } : {}),
+    brand: { '@type': 'Brand', name: 'Autosur' },
+    description: `Centre de contrôle technique automobile agréé à ${c.city} (${c.zip}). Rendez-vous en ligne.`,
+    url: `${site.baseUrl}/${c.slug}`,
+    telephone: c.phoneIntl,
+    email: c.email,
+    image: `${site.baseUrl}/assets/img/og.png`,
+    priceRange: `${euros(minPrice())} – ${euros(Math.max(...listServices().map((s) => s.price_cents)))}`,
+    currenciesAccepted: 'EUR',
+    paymentAccepted: site.payment.join(', '),
+    address: { '@type': 'PostalAddress', streetAddress: c.street, postalCode: c.zip, addressLocality: c.city, addressRegion: 'Grand Est', addressCountry: 'FR' },
+    geo: { '@type': 'GeoCoordinates', latitude: c.geo.lat, longitude: c.geo.lng },
+    areaServed: c.areaServed.map((n) => ({ '@type': 'City', name: n })),
+    openingHoursSpecification: openingHoursSpec(c.id),
+    hasOfferCatalog: offerCatalog(),
+    potentialAction: { '@type': 'ReserveAction', target: `${site.baseUrl}/rendez-vous?centre=${c.id}`, name: 'Prendre rendez-vous' },
+    parentOrganization: { '@id': `${site.baseUrl}/#organisation` },
+  };
+}
+
+function offerCatalog() {
+  return {
+    '@type': 'OfferCatalog',
+    name: 'Tarifs du contrôle technique',
+    itemListElement: listServices().map((s) => ({
+      '@type': 'Offer',
+      itemOffered: { '@type': 'Service', name: `Contrôle technique – ${s.name}` },
+      price: (s.price_cents / 100).toFixed(2),
+      priceCurrency: 'EUR',
+    })),
+  };
+}
+
+const orgLd = () => ({
+  '@context': 'https://schema.org',
+  '@type': 'Organization',
+  '@id': `${site.baseUrl}/#organisation`,
+  name: site.name,
+  url: site.baseUrl,
+  logo: `${site.baseUrl}/assets/img/favicon.svg`,
+  email: site.email,
+  department: centerList.map((c) => ({ '@id': `${site.baseUrl}/${c.slug}#centre` })),
+});
+
+function faqLd(items) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'FAQPage',
+    mainEntity: items.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a.replace(/<[^>]+>/g, '') } })),
+  };
+}
+
+const faqList = (items) => `<div class="faq">${items.map(([q, a]) => `
+  <details><summary>${esc(q)}</summary><div class="faq-a"><p>${a}</p></div></details>`).join('')}</div>`;
+
+function priceTable(services = listServices(), { compact = false } = {}) {
+  return `<table class="prices${compact ? ' prices-compact' : ''}">
+  <caption class="sr">Tarifs du contrôle technique</caption>
+  <thead><tr><th scope="col">Prestation</th>${compact ? '' : '<th scope="col" class="hide-sm">Durée</th>'}<th scope="col" class="num">Prix TTC</th></tr></thead>
+  <tbody>${services.map((s) => `<tr>
+    <th scope="row"><span class="p-name">${esc(s.name)}</span>${compact ? '' : `<span class="p-desc">${esc(s.description)}</span>`}</th>
+    ${compact ? '' : `<td class="hide-sm">${s.duration_min} min</td>`}
+    <td class="num"><strong>${euros(s.price_cents)}</strong></td></tr>`).join('')}
+  </tbody></table>`;
+}
+
+function hoursTable(centerId) {
+  const today = isoWeekday(parisNow().date);
+  return `<table class="hours"><tbody>${weekHours(centerId).map((d) => `
+    <tr${d.weekday === today ? ' class="is-today"' : ''}><th scope="row">${d.day}</th><td>${d.periods.length ? d.periods.join('<br>') : '<span class="muted">Fermé</span>'}</td></tr>`).join('')}
+  </tbody></table>`;
+}
+
+function centerCard(c) {
+  const st = openNow(c.id);
+  return `<article class="center-card">
+    <div class="center-card-head">
+      <p class="eyebrow">${esc(c.department)} · ${esc(c.zip.slice(0, 2))}</p>
+      <h3><a href="/${c.slug}">Contrôle technique ${esc(c.city)}</a></h3>
+      <span class="status ${st.open ? 'is-open' : ''}">${esc(st.label)}</span>
+    </div>
+    <ul class="center-facts">
+      <li>${icon('pin')}<span>${esc(c.street)}<br>${esc(c.zip)} ${esc(c.city)}</span></li>
+      <li>${icon('phone')}<a href="tel:${c.phoneIntl}">${esc(c.phone)}</a></li>
+      <li>${icon('clock')}<span>${hoursSummary(c.id).map((h) => `${esc(h.days)} : ${esc(h.hours)}`).join('<br>')}</span></li>
+    </ul>
+    <p class="next-slot" data-next="${c.id}"><span class="muted">Prochain créneau libre…</span></p>
+    <div class="center-card-actions">
+      <a class="btn btn-primary" href="/rendez-vous?centre=${c.id}">Réserver à ${esc(c.city)}</a>
+      <a class="btn btn-ghost" href="/${c.slug}">Infos et accès</a>
+    </div>
+  </article>`;
+}
+
+const ctaBand = (title = 'Votre contrôle technique, sans attendre', sub = 'Choisissez votre centre et votre créneau en ligne. Confirmation immédiate, annulation possible jusqu’à la veille.') => `
+<section class="cta-band">
+  <div class="wrap cta-band-in">
+    <div><h2>${title}</h2><p>${sub}</p></div>
+    <div class="cta-band-actions">
+      <a class="btn btn-primary btn-lg" href="/rendez-vous">Prendre rendez-vous ${icon('arrow')}</a>
+    </div>
+  </div>
+</section>`;
+
+// ---------------------------------------------------------------- FAQ data
+export const FAQ = [
+  ['Quand dois-je faire le contrôle technique de ma voiture ?',
+    'Le premier contrôle technique doit être réalisé dans les 6 mois qui précèdent le 4<sup>e</sup> anniversaire de la première immatriculation. Il est ensuite à renouveler tous les 2 ans. La date limite figure sur le procès-verbal et sur la vignette apposée sur le pare-brise.'],
+  ['Quels documents apporter le jour du contrôle ?',
+    'L’original du certificat d’immatriculation (carte grise) est obligatoire. Pour une contre-visite, apportez aussi le procès-verbal du premier contrôle. Pensez à libérer l’accès au coffre, à la roue de secours et au bouchon de réservoir.'],
+  ['Combien de temps dure un contrôle technique ?',
+    'Comptez environ 45 minutes pour une voiture particulière et 1 heure pour un camping-car. Vous pouvez patienter dans notre salle d’attente ; le procès-verbal vous est remis et expliqué à la fin du contrôle.'],
+  ['Que se passe-t-il en cas de défaillance majeure ?',
+    'Le véhicule doit passer une contre-visite dans un délai de 2 mois. Après ce délai, un nouveau contrôle complet est nécessaire. Seuls les points en défaut sont revérifiés lors de la contre-visite.'],
+  ['Et en cas de défaillance critique ?',
+    'Le véhicule ne peut circuler que jusqu’à minuit le jour du contrôle, le temps de rejoindre un garage pour les réparations. Une contre-visite est ensuite obligatoire.'],
+  ['Puis-je venir sans rendez-vous ?',
+    'Oui, dans la limite des places disponibles. Le rendez-vous en ligne vous garantit toutefois d’être pris en charge à l’heure, surtout le samedi matin et en fin de mois.'],
+  ['Le contrôle technique est-il obligatoire pour vendre ma voiture ?',
+    'Oui. Pour vendre un véhicule de plus de 4 ans à un particulier, vous devez remettre à l’acheteur un procès-verbal de moins de 6 mois (ou de moins de 2 mois s’il prévoyait une contre-visite).'],
+  ['Comment annuler ou déplacer mon rendez-vous ?',
+    'Utilisez le lien reçu sur la page de confirmation, ou appelez directement le centre concerné. L’annulation est gratuite.'],
+  ['Quels moyens de paiement acceptez-vous ?',
+    `Nous acceptons ${site.payment.join(', ').toLowerCase()}. Le règlement s’effectue au centre, à la fin du contrôle : rien n’est prélevé lors de la réservation en ligne.`],
+  ['Que risque-t-on à rouler sans contrôle technique à jour ?',
+    'Une amende forfaitaire de 135 € et la possible immobilisation du véhicule. En cas de sinistre, l’absence de contrôle valide peut aussi compliquer les échanges avec votre assureur.'],
+];
+
+// ---------------------------------------------------------------- Accueil
+export function homePage() {
+  const services = listServices();
+  const from = euros(minPrice());
+  const body = `
+<section class="hero">
+  <div class="wrap hero-grid">
+    <div class="hero-text">
+      <p class="eyebrow">Réseau Autosur · Bas-Rhin &amp; Haut-Rhin</p>
+      <h1>Contrôle technique Autosur à <span class="hl">Sélestat</span> et <span class="hl">Colmar</span></h1>
+      <p class="lead">Voitures, utilitaires, camping-cars, hybrides et électriques. Réservez votre créneau en ligne en deux minutes, payez sur place.</p>
+      <ul class="hero-points">
+        <li>${icon('check')} À partir de <strong>${from}</strong> TTC</li>
+        <li>${icon('check')} Procès-verbal remis et expliqué sur place</li>
+        <li>${icon('check')} Avec ou sans rendez-vous, ouvert le samedi matin</li>
+      </ul>
+      ${site.googleRating ? `<p class="rating"><a href="${site.googleRating.url}" target="_blank" rel="noopener"><span class="stars" aria-hidden="true">★★★★★</span> <strong>${site.googleRating.value}/5</strong> · ${site.googleRating.count} avis Google à Sélestat</a></p>` : ''}
+    </div>
+    <form class="quickbook" action="/rendez-vous" method="get">
+      <h2>Réserver un créneau</h2>
+      <fieldset>
+        <legend>Centre</legend>
+        <div class="seg">
+          ${centerList.map((c, i) => `<label><input type="radio" name="centre" value="${c.id}"${i === 0 ? ' checked' : ''}><span><strong>${esc(c.city)}</strong><small data-next="${c.id}">&nbsp;</small></span></label>`).join('')}
+        </div>
+      </fieldset>
+      <label class="field">
+        <span>Véhicule</span>
+        <select name="prestation">
+          ${services.map((s) => `<option value="${s.id}">${esc(s.name)} — ${euros(s.price_cents)}</option>`).join('')}
+        </select>
+      </label>
+      <button class="btn btn-primary btn-lg btn-block" type="submit">Voir les disponibilités ${icon('arrow')}</button>
+      <p class="quickbook-foot">Sans prépaiement · Annulation gratuite</p>
+    </form>
+  </div>
+</section>
+
+<section class="facts">
+  <div class="wrap facts-grid">
+    <div><strong>45 min</strong><span>durée moyenne pour une voiture</span></div>
+    <div><strong>2 mois</strong><span>pour réaliser la contre-visite</span></div>
+    <div><strong>6 jours sur 7</strong><span>du lundi au samedi matin</span></div>
+    <div><strong>0 €</strong><span>payé en ligne, règlement au centre</span></div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Nos deux centres de contrôle technique</h2>
+      <p>À 25 km l’un de l’autre, nos centres Autosur de Sélestat (rue Westrich, anciennement Securitest) et de Colmar couvrent le Centre-Alsace, du Ried à la route des vins. Même équipe, mêmes tarifs, même exigence.</p>
+    </div>
+    <div class="centers-grid">${centerList.map(centerCard).join('')}</div>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="wrap split">
+    <div>
+      <h2>Tarifs affichés, sans surprise</h2>
+      <p>Le prix annoncé est celui que vous payez. Il est identique dans nos deux centres, que vous réserviez en ligne, par téléphone ou que vous passiez sans rendez-vous.</p>
+      <p>La contre-visite est facturée ${euros(services.find((s) => s.id === 'contre-visite')?.price_cents ?? 2500)} lorsqu’elle porte sur un contrôle réalisé chez nous.</p>
+      <p><a class="link-arrow" href="/tarifs">Détail des tarifs ${icon('arrow')}</a></p>
+    </div>
+    <div>${priceTable(services, { compact: true })}</div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap">
+    <div class="section-head">
+      <h2>Comment se passe votre contrôle ?</h2>
+    </div>
+    <ol class="steps">
+      <li><span class="step-n">01</span><h3>Vous réservez</h3><p>Choisissez le centre, le type de véhicule et l’heure qui vous arrange. La confirmation s’affiche immédiatement.</p></li>
+      <li><span class="step-n">02</span><h3>Vous déposez le véhicule</h3><p>Présentez-vous 5 minutes avant avec la carte grise originale. Le contrôleur vérifie plus de 130 points répartis en 9 fonctions.</p></li>
+      <li><span class="step-n">03</span><h3>On vous explique le résultat</h3><p>Le procès-verbal vous est remis et commenté. En cas de défaillance majeure, vous avez 2 mois pour la contre-visite.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="wrap split split-text">
+    <div>
+      <h2>Contrôle technique obligatoire : les échéances à connaître</h2>
+      <p>Une voiture particulière passe son <strong>premier contrôle technique</strong> dans les 6 mois précédant ses 4 ans, puis <strong>tous les 2 ans</strong>. Les véhicules de collection sont contrôlés tous les 5 ans.</p>
+      <p>Avant la vente d’un véhicule d’occasion, le procès-verbal remis à l’acheteur doit avoir moins de 6 mois. Pensez-y si vous mettez votre voiture en vente à Sélestat, Colmar ou ailleurs en Alsace.</p>
+      <p><a class="link-arrow" href="/controle-technique">Tout savoir sur le déroulement du contrôle ${icon('arrow')}</a></p>
+    </div>
+    <div class="note-card">
+      <h3>${icon('file')} À apporter</h3>
+      <ul class="checklist">
+        <li>Certificat d’immatriculation (original)</li>
+        <li>Procès-verbal précédent pour une contre-visite</li>
+        <li>Écrou antivol de roue, si votre véhicule en est équipé</li>
+        <li>Clé du bouchon de réservoir le cas échéant</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap narrow">
+    <h2>Questions fréquentes</h2>
+    ${faqList(FAQ.slice(0, 5))}
+    <p><a class="link-arrow" href="/faq">Toutes les questions ${icon('arrow')}</a></p>
+  </div>
+</section>
+${ctaBand()}`;
+
+  return layout({
+    title: `Autosur Contrôle Technique Sélestat & Colmar – RDV en ligne`,
+    description: `Centre Autosur de contrôle technique à Sélestat (5 rue Westrich, ex-Securitest) et Colmar : voitures, utilitaires, camping-cars, hybrides. Avec ou sans RDV, dès ${from}, ouvert le samedi.`,
+    path: '/',
+    body,
+    jsonld: [orgLd(), ...centerList.map(businessLd), faqLd(FAQ.slice(0, 5))],
+  });
+}
+
+// ---------------------------------------------------------------- Page centre
+export function centerPage(id) {
+  const c = centers[id];
+  const other = centerList.find((x) => x.id !== id);
+  const st = openNow(c.id);
+  const localFaq = [
+    [`Faut-il prendre rendez-vous pour un contrôle technique à ${c.city} ?`,
+      `Ce n’est pas obligatoire, mais c’est recommandé : avec un rendez-vous, votre véhicule est pris en charge à l’heure prévue. Vous pouvez réserver en ligne 24h/24 ou appeler le ${c.phone}.`],
+    [`Combien coûte un contrôle technique à ${c.city} ?`,
+      `Le contrôle d’une voiture particulière coûte ${euros(listServices().find((s) => s.id === 'vl')?.price_cents ?? minPrice())} TTC dans notre centre de ${c.city}. Les tarifs de chaque catégorie sont détaillés sur la page tarifs.`],
+    [`Où se garer au centre de ${c.city} ?`, c.access],
+    ...(c.formerName ? [[`Le centre ${c.formerName} de ${c.city} existe-t-il toujours ?`,
+      `Oui : l’ancien centre ${c.formerName} du ${c.street} est devenu Autosur. Même adresse, même équipe et même numéro de téléphone (${c.phone}).`]] : []),
+    ['Puis-je faire la contre-visite dans l’autre centre ?',
+      `Oui. Une contre-visite peut être réalisée à ${other.city} si le premier contrôle a été fait à ${c.city}, et inversement, à condition de présenter le procès-verbal.`],
+  ];
+  const body = `
+<section class="page-hero">
+  <div class="wrap page-hero-grid">
+    <div>
+      <p class="eyebrow">${esc(c.department)} · ${esc(c.zip)}</p>
+      <h1>Contrôle technique Autosur à ${esc(c.city)}</h1>
+      <p class="lead">${esc(c.intro)}</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary btn-lg" href="/rendez-vous?centre=${c.id}">Réserver à ${esc(c.city)} ${icon('arrow')}</a>
+        <a class="btn btn-ghost btn-lg" href="tel:${c.phoneIntl}">${icon('phone')} ${esc(c.phone)}</a>
+      </div>
+      <p class="next-slot next-slot-lg" data-next="${c.id}"><span class="muted">Recherche du prochain créneau…</span></p>
+    </div>
+    <aside class="info-card" aria-label="Coordonnées du centre">
+      <div class="info-card-row">
+        <span class="status ${st.open ? 'is-open' : ''}">${esc(st.label)}</span>
+      </div>
+      <address>
+        <strong>${esc(site.name)} ${esc(c.city)}</strong><br>${c.formerName ? `<span class="muted">anciennement ${esc(c.formerName)}</span><br>` : ''}
+        ${esc(c.street)}<br>${esc(c.zip)} ${esc(c.city)}
+      </address>
+      <p><a href="tel:${c.phoneIntl}">${esc(c.phone)}</a><br><a href="mailto:${c.email}">${esc(c.email)}</a></p>
+      <h2 class="h-small">Horaires d’ouverture</h2>
+      ${hoursTable(c.id)}
+      <a class="btn btn-ghost btn-block" href="${mapsUrl(c)}" target="_blank" rel="noopener">${icon('pin')} Itinéraire ${icon('external', 'ic ic-sm')}</a>
+    </aside>
+  </div>
+</section>
+
+<section class="section">
+  <div class="wrap split split-text">
+    <div>
+      <h2>Tarifs du contrôle technique à ${esc(c.city)}</h2>
+      <p>Prix TTC, réglés au centre après le contrôle. Aucun frais de réservation.</p>
+      ${priceTable()}
+    </div>
+    <div>
+      <h2>Accès et stationnement</h2>
+      <p>${esc(c.access)}</p>
+      <ul class="iconlist">
+        <li>${icon('parking')} Parking gratuit sur place</li>
+        <li>${icon('card')} ${site.payment.join(', ')}</li>
+        <li>${icon('shield')} Centre du réseau Autosur · agrément n° ${esc(c.agrement)}</li>
+        ${c.landmark ? `<li>${icon('pin')} ${esc(c.landmark.charAt(0).toUpperCase() + c.landmark.slice(1))}</li>` : ''}
+      </ul>
+      <h2>Communes desservies</h2>
+      <p>Nos clients viennent principalement de :</p>
+      <ul class="tags">${c.areaServed.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt">
+  <div class="wrap narrow">
+    <h2>Questions sur notre centre de ${esc(c.city)}</h2>
+    ${faqList(localFaq)}
+    <p class="muted">Vous êtes plutôt du côté de ${esc(other.city)} ? Consultez notre <a href="/${other.slug}">centre de contrôle technique de ${esc(other.city)}</a>.</p>
+  </div>
+</section>
+${ctaBand(`Réservez votre contrôle technique à ${esc(c.city)}`)}`;
+
+  return layout({
+    title: `Contrôle technique Autosur ${c.city} (${c.zip}) – RDV en ligne`,
+    description: `Centre Autosur de contrôle technique à ${c.city}${c.street.startsWith('À') ? '' : ` : ${c.street}`}${c.formerName ? ` (anciennement ${c.formerName})` : ''}. Voiture, utilitaire, camping-car, avec ou sans rendez-vous. Ouvert du lundi au samedi.`,
+    path: `/${c.slug}`,
+    crumbs: [[`/${c.slug}`, `Contrôle technique ${c.city}`]],
+    body,
+    jsonld: [businessLd(c), faqLd(localFaq)],
+  });
+}
+
+// ---------------------------------------------------------------- Tarifs
+export function pricesPage() {
+  const services = listServices();
+  const body = `
+<section class="page-hero page-hero-slim">
+  <div class="wrap">
+    <h1>Tarifs du contrôle technique</h1>
+    <p class="lead">Mêmes prix à Sélestat et à Colmar. Tarifs TTC, payables au centre à l’issue du contrôle.</p>
+  </div>
+</section>
+<section class="section">
+  <div class="wrap split split-wide">
+    <div>${priceTable(services)}
+      <p class="small muted">Tarifs en vigueur au ${fmtDateLong(parisNow().date)}. Les prix du contrôle technique sont libres en France et doivent être affichés dans chaque centre.</p>
+    </div>
+    <aside class="note-card">
+      <h2 class="h-small">Bon à savoir</h2>
+      <ul class="checklist">
+        <li>Aucun paiement lors de la réservation en ligne</li>
+        <li>Contre-visite dans un délai de 2 mois après le contrôle</li>
+        <li>Moyens de paiement : ${site.payment.join(', ').toLowerCase()}</li>
+        <li>Facture remise sur demande, au nom de la société si besoin</li>
+      </ul>
+      <a class="btn btn-primary btn-block" href="/rendez-vous">Réserver un créneau</a>
+    </aside>
+  </div>
+</section>
+<section class="section section-alt">
+  <div class="wrap narrow">
+    <h2>Quelle catégorie choisir ?</h2>
+    <dl class="deflist">
+      <div><dt>Voiture particulière</dt><dd>Berline, citadine, break, monospace ou SUV deux roues motrices, essence, diesel ou GPL.</dd></div>
+      <div><dt>Hybride ou électrique</dt><dd>Les véhicules électriques ne passent pas de mesure de pollution. Les hybrides sont contrôlés moteur thermique en marche.</dd></div>
+      <div><dt>Utilitaire léger / 4x4</dt><dd>Véhicules immatriculés en catégorie N1 (camionnette, fourgon) ou quatre roues motrices, jusqu’à 3,5 t.</dd></div>
+      <div><dt>Camping-car</dt><dd>Jusqu’à 3,5 t de PTAC. Prévenez-nous si la hauteur dépasse 3 m pour que nous préparions la ligne.</dd></div>
+      <div><dt>Collection</dt><dd>Véhicule portant la mention « véhicule de collection » sur le certificat d’immatriculation.</dd></div>
+    </dl>
+  </div>
+</section>
+${ctaBand()}`;
+  return layout({
+    title: `Prix du contrôle technique à Sélestat et Colmar – dès ${euros(minPrice())}`,
+    description: `Tarifs TTC du contrôle technique : voiture ${euros(services.find((s) => s.id === 'vl')?.price_cents ?? minPrice())}, hybride, utilitaire, camping-car, collection et contre-visite. Mêmes prix à Sélestat et Colmar.`,
+    path: '/tarifs',
+    crumbs: [['/tarifs', 'Tarifs']],
+    body,
+    jsonld: [{ '@context': 'https://schema.org', '@type': 'WebPage', name: 'Tarifs du contrôle technique', mainEntity: offerCatalog() }],
+  });
+}
+
+// ---------------------------------------------------------------- Le contrôle
+export function guidePage() {
+  const fns = [
+    ['Identification du véhicule', 'Plaques, numéro de série (VIN), conformité avec la carte grise.'],
+    ['Équipements de freinage', 'Efficacité et équilibre au banc, disques, plaquettes, flexibles, frein de stationnement.'],
+    ['Direction', 'Jeux dans la crémaillère et les rotules, assistance, volant.'],
+    ['Visibilité', 'Pare-brise, vitres, rétroviseurs, essuie-glaces et lave-glace.'],
+    ['Éclairage et signalisation', 'Réglage des phares, feux, clignotants, avertisseur sonore, batterie et câblage.'],
+    ['Essieux, roues, pneus, suspension', 'Usure et état des pneus, roulements, amortisseurs, silentblocs.'],
+    ['Châssis et carrosserie', 'Corrosion, longerons, plancher, ligne d’échappement, réservoir.'],
+    ['Autres équipements', 'Ceintures de sécurité, sièges, airbags, compteur de vitesse.'],
+    ['Nuisances', 'Émissions polluantes (opacité ou analyse des gaz), fuites de fluides, bruit.'],
+  ];
+  const body = `
+<section class="page-hero page-hero-slim">
+  <div class="wrap">
+    <h1>Le contrôle technique automobile, étape par étape</h1>
+    <p class="lead">Périodicité, points contrôlés, niveaux de défaillance : ce qu’il faut savoir avant de passer au centre.</p>
+  </div>
+</section>
+<section class="section">
+  <div class="wrap prose">
+    <h2>À quelle fréquence ?</h2>
+    <p>Pour une voiture particulière ou un utilitaire léger, le <strong>premier contrôle</strong> a lieu dans les 6 mois qui précèdent le 4<sup>e</sup> anniversaire de la première mise en circulation. Les contrôles suivants ont lieu <strong>tous les 2 ans</strong>. Un véhicule de collection est contrôlé tous les 5 ans.</p>
+    <p>Vous pouvez faire votre contrôle jusqu’à 6 mois avant l’échéance sans perdre de temps sur la validité suivante : la date du prochain contrôle est calculée à partir de l’échéance, pas de la date de passage.</p>
+
+    <h2>Les 9 fonctions vérifiées</h2>
+    <p>Le contrôleur inspecte plus de 130 points, regroupés en 9 fonctions. L’inspection est visuelle et complétée par des mesures au banc de freinage, au réglophare et à l’analyseur de gaz ou opacimètre.</p>
+    <ol class="fn-list">${fns.map(([t, d]) => `<li><strong>${t}</strong><span>${d}</span></li>`).join('')}</ol>
+
+    <h2>Les trois niveaux de défaillance</h2>
+    <div class="levels">
+      <div class="level level-minor"><h3>Mineure</h3><p>Sans incidence sur la sécurité. Elle est notée sur le procès-verbal, sans contre-visite.</p></div>
+      <div class="level level-major"><h3>Majeure</h3><p>Elle peut compromettre la sécurité ou l’environnement. Contre-visite obligatoire sous 2 mois.</p></div>
+      <div class="level level-critical"><h3>Critique</h3><p>Danger direct. Le véhicule ne peut circuler que jusqu’à minuit le jour du contrôle.</p></div>
+    </div>
+
+    <h2>Préparer son véhicule</h2>
+    <ul class="checklist">
+      <li>Vérifiez que tous les feux fonctionnent, y compris l’éclairage de plaque</li>
+      <li>Remplacez les balais d’essuie-glace usés et remplissez le lave-glace</li>
+      <li>Un voyant moteur ou airbag allumé entraîne une défaillance : faites-le diagnostiquer avant</li>
+      <li>Videz le coffre pour faciliter l’accès à la roue de secours</li>
+    </ul>
+    <p>Nous ne réalisons pas de réparations : c’est la règle d’indépendance des centres de contrôle technique. Nous pouvons en revanche vous expliquer précisément chaque défaillance pour faciliter le travail de votre garagiste.</p>
+  </div>
+</section>
+${ctaBand()}`;
+  return layout({
+    title: 'Contrôle technique voiture : périodicité, points de contrôle et défaillances',
+    description: 'Quand faire le contrôle technique, les 9 fonctions contrôlées, défaillances mineures, majeures et critiques, préparation du véhicule. Centres à Sélestat et Colmar.',
+    path: '/controle-technique',
+    crumbs: [['/controle-technique', 'Le contrôle technique']],
+    body,
+    ogType: 'article',
+  });
+}
+
+// ---------------------------------------------------------------- Contre-visite
+export function recheckPage() {
+  const cv = listServices().find((s) => s.id === 'contre-visite');
+  const body = `
+<section class="page-hero page-hero-slim">
+  <div class="wrap">
+    <h1>Contre-visite à Sélestat et Colmar</h1>
+    <p class="lead">Votre véhicule présente une défaillance majeure ou critique ? Faites la contre-visite dans les 2 mois${cv ? `, pour ${euros(cv.price_cents)} TTC` : ''}.</p>
+  </div>
+</section>
+<section class="section">
+  <div class="wrap split split-text">
+    <div class="prose">
+      <h2>Comment ça marche ?</h2>
+      <p>La contre-visite ne porte que sur les points signalés en défaillance majeure ou critique lors du premier contrôle. Elle dure en général moins de 30 minutes.</p>
+      <p>Elle doit être réalisée <strong>avant la fin du délai de 2 mois</strong> indiqué sur le procès-verbal. Passé ce délai, un nouveau contrôle technique complet est obligatoire, au tarif plein.</p>
+      <h2>Ce qu’il faut apporter</h2>
+      <ul class="checklist">
+        <li>Le procès-verbal du contrôle initial</li>
+        <li>Le certificat d’immatriculation original</li>
+        <li>Les factures de réparation, si vous les avez (facultatif)</li>
+      </ul>
+      <h2>Contrôle fait dans un autre centre ?</h2>
+      <p>Vous pouvez venir chez nous pour la contre-visite même si le premier contrôle a été réalisé ailleurs. Dans ce cas, le tarif peut être différent : appelez-nous pour le connaître avant de venir.</p>
+    </div>
+    <aside class="note-card">
+      <h2 class="h-small">Défaillance critique</h2>
+      <p>Avec une défaillance critique, le véhicule ne peut circuler que jusqu’à minuit le jour du contrôle. Faites-le réparer rapidement, puis réservez votre contre-visite.</p>
+      <a class="btn btn-primary btn-block" href="/rendez-vous?prestation=contre-visite">Réserver une contre-visite</a>
+    </aside>
+  </div>
+</section>`;
+  return layout({
+    title: 'Contre-visite contrôle technique Sélestat et Colmar – délai 2 mois',
+    description: 'Contre-visite après un contrôle technique : délai de 2 mois, points revérifiés, documents à apporter, tarif. Réservez en ligne à Sélestat ou Colmar.',
+    path: '/contre-visite',
+    crumbs: [['/contre-visite', 'Contre-visite']],
+    body,
+  });
+}
+
+// ---------------------------------------------------------------- FAQ
+export function faqPage() {
+  const body = `
+<section class="page-hero page-hero-slim">
+  <div class="wrap"><h1>Questions fréquentes sur le contrôle technique</h1>
+  <p class="lead">Vous ne trouvez pas la réponse ? Appelez directement le centre de ${centerList.map((c) => `<a href="tel:${c.phoneIntl}">${esc(c.city)}</a>`).join(' ou de ')}.</p></div>
+</section>
+<section class="section"><div class="wrap narrow">${faqList(FAQ)}</div></section>
+${ctaBand()}`;
+  return layout({
+    title: 'FAQ contrôle technique – délais, documents, contre-visite',
+    description: 'Réponses aux questions fréquentes : quand faire le contrôle technique, documents à apporter, durée, défaillances, contre-visite, vente du véhicule.',
+    path: '/faq',
+    crumbs: [['/faq', 'Questions fréquentes']],
+    body,
+    jsonld: [faqLd(FAQ)],
+  });
+}
+
+// ---------------------------------------------------------------- Contact
+export function contactPage() {
+  const body = `
+<section class="page-hero page-hero-slim">
+  <div class="wrap"><h1>Contact et accès</h1>
+  <p class="lead">Une question sur votre véhicule, un devis pour une flotte d’entreprise ? Appelez le centre le plus proche.</p></div>
+</section>
+<section class="section">
+  <div class="wrap centers-grid">
+    ${centerList.map((c) => `<article class="center-card">
+      <div class="center-card-head"><p class="eyebrow">${esc(c.department)}</p><h2><a href="/${c.slug}">${esc(c.name)}</a></h2></div>
+      <ul class="center-facts">
+        <li>${icon('pin')}<span>${esc(c.street)}<br>${esc(c.zip)} ${esc(c.city)}</span></li>
+        <li>${icon('phone')}<a href="tel:${c.phoneIntl}">${esc(c.phone)}</a></li>
+        <li>${icon('file')}<a href="mailto:${c.email}">${esc(c.email)}</a></li>
+      </ul>
+      ${hoursTable(c.id)}
+      <div class="center-card-actions">
+        <a class="btn btn-primary" href="/rendez-vous?centre=${c.id}">Prendre rendez-vous</a>
+        <a class="btn btn-ghost" href="${mapsUrl(c)}" target="_blank" rel="noopener">Itinéraire</a>
+      </div>
+    </article>`).join('')}
+  </div>
+</section>
+<section class="section section-alt">
+  <div class="wrap narrow">
+    <h2>Professionnels et flottes</h2>
+    <p>Garages, concessions, loueurs, artisans : nous regroupons les contrôles de vos véhicules sur des créneaux dédiés et éditons une facture mensuelle. Écrivez-nous à <a href="mailto:${site.email}">${esc(site.email)}</a> en précisant le nombre de véhicules.</p>
+  </div>
+</section>`;
+  return layout({
+    title: 'Contact – Contrôle technique Sélestat et Colmar',
+    description: `Adresses, téléphones et horaires de nos centres de contrôle technique à Sélestat (${centers.selestat.phone}) et Colmar (${centers.colmar.phone}).`,
+    path: '/contact',
+    crumbs: [['/contact', 'Contact']],
+    body,
+  });
+}
+
+// ---------------------------------------------------------------- Mentions légales
+export function legalPage() {
+  const l = site.legal;
+  const body = `
+<section class="page-hero page-hero-slim"><div class="wrap"><h1>Mentions légales et confidentialité</h1></div></section>
+<section class="section"><div class="wrap prose">
+  <h2>Éditeur du site</h2>
+  <p>${esc(l.company)}, au capital de ${esc(l.capital)}<br>${esc(l.address)}<br>SIRET ${esc(l.siret)} – ${esc(l.rcs)}<br>Directeur de la publication : ${esc(l.director)}<br>Contact : <a href="mailto:${site.email}">${esc(site.email)}</a></p>
+  <h2>Agréments</h2>
+  <p>${centerList.map((c) => `${esc(c.name)} : agrément préfectoral n° ${esc(c.agrement)}`).join('<br>')}</p>
+  <h2>Hébergement</h2>
+  <p>${esc(l.host)}</p>
+  <h2>Données personnelles</h2>
+  <p>Les informations saisies lors de la prise de rendez-vous (nom, téléphone, e-mail, immatriculation, véhicule) sont utilisées uniquement pour organiser votre contrôle technique et vous contacter à son sujet. Elles ne sont ni vendues ni transmises à des tiers.</p>
+  <p>Elles sont conservées 3 ans après votre dernier rendez-vous, puis supprimées. Conformément au RGPD, vous pouvez demander l’accès, la rectification ou la suppression de vos données en écrivant à <a href="mailto:${site.email}">${esc(site.email)}</a>.</p>
+  <h2>Cookies</h2>
+  <p>Ce site n’utilise aucun cookie publicitaire ni outil de mesure d’audience tiers. Seul un cookie technique est déposé sur l’espace d’administration réservé au personnel.</p>
+</div></section>`;
+  return layout({
+    title: 'Mentions légales – Autosur Contrôle Technique Sélestat',
+    description: 'Mentions légales, agréments et politique de confidentialité du site Autosur Contrôle Technique Sélestat et Colmar.',
+    path: '/mentions-legales',
+    crumbs: [['/mentions-legales', 'Mentions légales']],
+    body,
+  });
+}
+
+// ---------------------------------------------------------------- 404
+export function notFoundPage() {
+  return layout({
+    title: 'Page introuvable – Autosur Contrôle Technique',
+    description: 'Cette page n’existe pas ou a été déplacée.',
+    path: '/404',
+    noindex: true,
+    body: `<section class="section"><div class="wrap narrow center">
+      <p class="eyebrow">Erreur 404</p><h1>Cette page n’existe pas</h1>
+      <p>Elle a peut-être été déplacée. Vous pouvez revenir à l’accueil ou réserver directement votre contrôle.</p>
+      <p><a class="btn btn-primary" href="/rendez-vous">Prendre rendez-vous</a> <a class="btn btn-ghost" href="/">Accueil</a></p>
+    </div></section>`,
+  });
+}
+
+// ---------------------------------------------------------------- Prise de RDV
+export function bookingPage(query) {
+  const services = listServices();
+  const preCenter = centers[query.get('centre')] ? query.get('centre') : '';
+  const preService = services.some((s) => s.id === query.get('prestation')) ? query.get('prestation') : '';
+  const data = {
+    centers: centerList.map((c) => ({ id: c.id, city: c.city, street: c.street, zip: c.zip, phone: c.phone })),
+    services: services.map((s) => ({ id: s.id, name: s.name, price: euros(s.price_cents), duration: s.duration_min })),
+    pre: { centre: preCenter, prestation: preService },
+    fuels: FUELS,
+  };
+  const body = `
+<section class="page-hero page-hero-slim page-hero-booking">
+  <div class="wrap">
+    <h1>Prendre rendez-vous pour un contrôle technique</h1>
+    <p class="lead">Quatre étapes, aucune carte bancaire demandée. Vous réglez au centre après le contrôle.</p>
+  </div>
+</section>
+<section class="section section-booking">
+  <div class="wrap booking">
+    <form id="booking" class="booking-main" novalidate>
+      <fieldset class="bstep" id="step-centre">
+        <legend><span class="bstep-n">1</span> Centre</legend>
+        <div class="choice-grid">
+          ${centerList.map((c) => `<label class="choice"><input type="radio" name="centre" value="${c.id}"${preCenter === c.id ? ' checked' : ''} required>
+            <span class="choice-body"><strong>${esc(c.city)}</strong><small>${esc(c.street)}, ${esc(c.zip)}</small></span></label>`).join('')}
+        </div>
+      </fieldset>
+
+      <fieldset class="bstep" id="step-service">
+        <legend><span class="bstep-n">2</span> Type de véhicule</legend>
+        <div class="choice-list">
+          ${services.map((s) => `<label class="choice choice-row"><input type="radio" name="prestation" value="${s.id}"${preService === s.id ? ' checked' : ''} required>
+            <span class="choice-body"><strong>${esc(s.name)}</strong><small>${esc(s.description)}</small></span>
+            <span class="choice-price">${euros(s.price_cents)}<small>${s.duration_min} min</small></span></label>`).join('')}
+        </div>
+      </fieldset>
+
+      <fieldset class="bstep" id="step-date" disabled>
+        <legend><span class="bstep-n">3</span> Date et heure</legend>
+        <p class="bstep-hint" id="date-hint">Choisissez d’abord un centre et un type de véhicule.</p>
+        <div class="datepick">
+          <div class="cal" id="cal" aria-live="polite"></div>
+          <div class="times" id="times" aria-live="polite"></div>
+        </div>
+      </fieldset>
+
+      <fieldset class="bstep" id="step-info" disabled>
+        <legend><span class="bstep-n">4</span> Vos coordonnées</legend>
+        <div class="form-grid">
+          <label class="field"><span>Prénom</span><input name="first_name" autocomplete="given-name" required maxlength="60"></label>
+          <label class="field"><span>Nom</span><input name="last_name" autocomplete="family-name" required maxlength="60"></label>
+          <label class="field"><span>Téléphone mobile</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="06 12 34 56 78"></label>
+          <label class="field"><span>E-mail</span><input name="email" type="email" autocomplete="email" required maxlength="120"></label>
+          <label class="field"><span>Immatriculation</span><input name="plate" required maxlength="12" placeholder="AB-123-CD" autocapitalize="characters" class="input-plate"></label>
+          <label class="field"><span>Énergie</span><select name="fuel"><option value="">—</option>${FUELS.map((f) => `<option>${f}</option>`).join('')}</select></label>
+          <label class="field field-full"><span>Marque et modèle <em>(facultatif)</em></span><input name="vehicle" maxlength="80" placeholder="Peugeot 308, Renault Kangoo…"></label>
+          <label class="field field-full"><span>Remarque <em>(facultatif)</em></span><textarea name="notes" rows="2" maxlength="500" placeholder="Contre-visite d’un contrôle fait ailleurs, véhicule surbaissé…"></textarea></label>
+          <label class="hp" aria-hidden="true">Site web <input name="website" tabindex="-1" autocomplete="off"></label>
+          <label class="check field-full"><input type="checkbox" name="consent" required> <span>J’accepte que mes coordonnées soient utilisées pour gérer ce rendez-vous (<a href="/mentions-legales" target="_blank">confidentialité</a>).</span></label>
+        </div>
+      </fieldset>
+      <p class="form-error" id="form-error" role="alert" hidden></p>
+    </form>
+
+    <aside class="booking-side">
+      <div class="summary" id="summary">
+        <h2>Votre rendez-vous</h2>
+        <dl>
+          <div><dt>Centre</dt><dd data-sum="centre">—</dd></div>
+          <div><dt>Véhicule</dt><dd data-sum="prestation">—</dd></div>
+          <div><dt>Date</dt><dd data-sum="date">—</dd></div>
+          <div><dt>Heure</dt><dd data-sum="time">—</dd></div>
+        </dl>
+        <div class="summary-total"><span>À régler au centre</span><strong data-sum="price">—</strong></div>
+        <button class="btn btn-primary btn-lg btn-block" type="submit" form="booking" id="submit" disabled>Confirmer le rendez-vous</button>
+        <p class="small muted">Annulation gratuite. Une question ? ${centerList.map((c) => `${esc(c.city)} <a href="tel:${c.phoneIntl}">${esc(c.phone)}</a>`).join(' · ')}</p>
+      </div>
+    </aside>
+  </div>
+  <noscript><div class="wrap"><p class="form-error">La réservation en ligne nécessite JavaScript. Vous pouvez aussi réserver par téléphone : ${centerList.map((c) => `${esc(c.city)} ${esc(c.phone)}`).join(', ')}.</p></div></noscript>
+</section>
+<script type="application/json" id="booking-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>
+<script src="/assets/js/booking.js" defer></script>`;
+  return layout({
+    title: 'Prendre rendez-vous – Contrôle technique Sélestat et Colmar',
+    description: 'Réservez votre contrôle technique en ligne à Sélestat ou Colmar : choix du créneau en temps réel, confirmation immédiate, paiement au centre.',
+    path: '/rendez-vous',
+    crumbs: [['/rendez-vous', 'Prendre rendez-vous']],
+    body,
+    bodyClass: 'page-booking',
+  });
+}
+
+export function confirmationPage(b, { justBooked = false, cancelled = false, canCancel = false } = {}) {
+  const c = centers[b.center_id];
+  const isCancelled = b.status === 'cancelled';
+  const body = `
+<section class="section">
+  <div class="wrap narrow">
+    <div class="confirm ${isCancelled ? 'confirm-cancelled' : ''}">
+      <div class="confirm-head">
+        <span class="confirm-icon">${icon(isCancelled ? 'ban' : 'check')}</span>
+        <div>
+          <p class="eyebrow">Référence ${esc(b.ref)}</p>
+          <h1>${isCancelled ? (cancelled ? 'Votre rendez-vous est annulé' : 'Ce rendez-vous a été annulé') : justBooked ? 'Rendez-vous confirmé' : 'Votre rendez-vous'}</h1>
+        </div>
+      </div>
+      <dl class="confirm-dl">
+        <div><dt>Date</dt><dd>${esc(fmtDateLong(b.date))}</dd></div>
+        <div><dt>Heure</dt><dd>${esc(fmtHour(b.start_time))} <span class="muted">(présentez-vous 5 min avant)</span></dd></div>
+        <div><dt>Centre</dt><dd>${esc(site.name)} – ${esc(c.city)}<br>${esc(c.street)}, ${esc(c.zip)} ${esc(c.city)}</dd></div>
+        <div><dt>Prestation</dt><dd>${esc(b.service_name)} – <strong>${euros(b.price_cents)}</strong> à régler sur place</dd></div>
+        <div><dt>Véhicule</dt><dd>${esc(b.plate)}${b.vehicle ? ` · ${esc(b.vehicle)}` : ''}</dd></div>
+        <div><dt>Contact</dt><dd>${esc(b.first_name)} ${esc(b.last_name)} · ${esc(b.phone)}</dd></div>
+      </dl>
+      ${isCancelled ? `<p><a class="btn btn-primary" href="/rendez-vous?centre=${c.id}">Reprendre un rendez-vous</a></p>` : `
+      <div class="confirm-actions">
+        <a class="btn btn-primary" href="/rendez-vous/ics/${esc(b.token)}">${icon('calendar')} Ajouter à mon agenda</a>
+        <a class="btn btn-ghost" href="${mapsUrl(c)}" target="_blank" rel="noopener">${icon('pin')} Itinéraire</a>
+      </div>
+      <div class="note-card">
+        <h2 class="h-small">${icon('file')} N’oubliez pas</h2>
+        <ul class="checklist"><li>La carte grise originale</li><li>Le procès-verbal précédent s’il s’agit d’une contre-visite</li></ul>
+      </div>
+      <p class="small muted">Conservez cette page dans vos favoris : elle vous permet de retrouver ou d’annuler votre rendez-vous.</p>
+      ${canCancel ? `<form method="post" action="/rendez-vous/gerer/${esc(b.token)}/annuler" class="cancel-form" data-confirm="Annuler ce rendez-vous ?">
+        <button class="btn btn-danger-ghost" type="submit">Annuler ce rendez-vous</button>
+        <span class="small muted">Pour le déplacer, annulez-le puis reprenez un créneau, ou appelez le <a href="tel:${c.phoneIntl}">${esc(c.phone)}</a>.</span>
+      </form>` : `<p class="small muted">Pour toute modification, appelez le centre au <a href="tel:${c.phoneIntl}">${esc(c.phone)}</a>.</p>`}`}
+    </div>
+  </div>
+</section>`;
+  return layout({ title: `Rendez-vous ${b.ref} – ${site.name}`, description: 'Détail de votre rendez-vous de contrôle technique.', path: `/rendez-vous/gerer/${b.token}`, noindex: true, body });
+}
