@@ -36,6 +36,20 @@ for (let i = -5; i <= 16; i++) {
     }
   }
 }
+// Contrôles effectués il y a ~2 ans : alimentent la liste des rappels d'échéance
+for (let k = 0; k < 14; k++) {
+  const date = addDays(now.date, -730 + 3 + k * 4);
+  const c = centerList[0];
+  const sid = k % 5 === 0 ? 'hybride' : 'vl';
+  const times = freeTimes({ centerId: c.id, serviceId: sid, date, now, enforceWindow: false });
+  if (!times.length) continue;
+  const s = getService(sid);
+  const t = times[k % times.length];
+  const nom = pick(NOMS), prenom = pick(PRENOMS);
+  ins.run(newRef(c.id), newToken(), c.id, sid, date, t, fromMin(toMin(t) + s.duration_min), s.price_cents, 'done', prenom, nom,
+    '06 12 34 56 78', `${prenom}.${nom}@exemple.fr`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), plate(), pick(VEHICULES), 'Essence', 'web');
+  n++;
+}
 // Une fermeture d'exemple
 const ferme = addDays(now.date, 9);
 db.prepare("INSERT INTO closures (center_id, date_from, date_to, start_time, end_time, reason) VALUES ('colmar', ?, ?, '13:30', '18:00', 'Maintenance banc de freinage')").run(ferme, ferme);

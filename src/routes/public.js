@@ -4,6 +4,7 @@ import { html, json, redirect, send, readBody, rateLimited, clientIp } from '../
 import * as P from '../views/pages.js';
 import { computeDay, freeTimes, nextFree, fits } from '../slots.js';
 import { syncBooking, icsFeed, feedKey } from '../gcal.js';
+import { sendConfirmation, getBooking, optoutSig, optOut, runDailyReminders, mailStatus } from '../mail.js';
 import { parisNow, isDate, isTime, addDays, toMin, fromMin, fmtDateLong, fmtDateShort, fmtHour, parisToUtcMs } from '../time.js';
 
 const LAST_MOD = new Date().toISOString().slice(0, 10);
@@ -121,12 +122,34 @@ export function publicRoutes(r) {
       });
       if (result.error) return json(res, result, 409);
       const created = db.prepare('SELECT id FROM bookings WHERE token = ?').get(result.token);
-      if (created) await syncBooking(created.id);
+      if (created) {
+        if (body.no_reminder) optOut(v.email);
+        await Promise.all([syncBooking(created.id), mailStatus().configured ? sendConfirmation(getBooking(created.id)) : null]);
+      }
       json(res, { ok: true, ref: result.ref, url: `/rendez-vous/gerer/${result.token}?nouveau` }, 201);
     } catch (e) {
       console.error(e);
       json(res, { error: 'Erreur lors de l’enregistrement. Merci de réessayer.' }, 500);
     }
+  });
+
+  // ---------------- Rappels e-mail : désinscription et tâche planifiée ----------------
+  r.get('/rappels/desabonner', (req, res, { url }) => {
+    const e = String(url.searchParams.get('e') || '');
+    const ok = e && url.searchParams.get('s') === optoutSig(e);
+    html(res, P.unsubscribePage({ email: e, sig: url.searchParams.get('s') || '', valid: ok, done: false }), ok ? 200 : 400);
+  });
+  r.post('/rappels/desabonner', async (req, res) => {
+    const f = Object.fromEntries(new URLSearchParams(await readBody(req)));
+    const ok = f.e && f.s === optoutSig(f.e);
+    if (ok) optOut(f.e);
+    html(res, P.unsubscribePage({ email: f.e || '', sig: f.s || '', valid: ok, done: ok }), ok ? 200 : 400);
+  });
+  // Appelée chaque jour par Vercel Cron (en-tête Authorization: Bearer CRON_SECRET)
+  r.get('/api/cron/rappels', async (req, res) => {
+    if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return json(res, { error: 'Non autorisé' }, 401);
+    if (!mailStatus().configured) return json(res, { skipped: 'E-mail non configuré' });
+    json(res, await runDailyReminders());
   });
 
   // ---------------- Flux d'abonnement agenda (Google Agenda, Apple, Outlook) ----------------

@@ -333,3 +333,29 @@ code { font-size: .85em; background: #f1efe9; padding: 1px 5px; border-radius: 4
 .copy-row { display: flex; gap: 8px; margin-bottom: 8px; }
 .copy-row input { flex: 1; font-family: ui-monospace, monospace; font-size: .85rem; }
 @media (max-width: 820px) { .kv > div { grid-template-columns: 1fr; gap: 2px; } }
+
+/* Rappels e-mail */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px; overflow-x: auto; }
+.tabs a { padding: 10px 14px; text-decoration: none; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.tabs a[aria-current] { color: var(--ink); border-bottom-color: var(--accent); }
+.tab-count { display: inline-block; min-width: 20px; padding: 1px 6px; border-radius: 99px; background: var(--accent); color: #fff; font-size: .75rem; text-align: center; }
+.mail-filter { margin-bottom: 12px; }
+.mail-filter .field { flex-direction: row; align-items: center; gap: 10px; }
+.mail-filter .field input, .mail-filter .field select { width: auto; }
+.mail-table td { vertical-align: middle; }
+.mail-table .check { margin: 0; }
+.check-all { margin: 0; font-weight: 600; }
+.setup-mail { border-left: 4px solid var(--warn); }
+.setup-mail h2 { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.setup-mail p { margin: 0 0 10px; }
+.mail-panel { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; }
+.mail-panel strong { display: flex; align-items: center; gap: 8px; }
+.mail-panel p { margin: 4px 0 0; }
+.mail-actions { display: flex; gap: 8px; }
+@media (max-width: 820px) {
+  .mail-table tr { grid-template-columns: auto 1fr auto; }
+  .mail-filter .field { flex-direction: column; align-items: stretch; gap: 4px; }
+  .mail-filter .field input, .mail-filter .field select { width: 100%; }
+  .mail-actions { width: 100%; }
+  .mail-actions .btn { flex: 1; }
+}

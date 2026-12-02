@@ -81,3 +81,11 @@ Chaque RDV (en ligne ou saisi dans l'admin) est créé, mis à jour, recoloré s
 - `GOOGLE_CALENDAR_ID` : agenda partagé avec l'adresse du compte de service, droit « Apporter des modifications aux événements ».
 
 Le pas-à-pas est affiché dans l'admin (menu « Google Agenda »), qui propose aussi un test de connexion, une resynchronisation des RDV à venir et un lien d'abonnement iCalendar privé (`/agenda/<clé>.ics`, clé fixée par `CALENDAR_FEED_KEY` si besoin).
+
+## Rappels par e-mail
+Menu admin « Rappels e-mail » :
+- **Rappels de RDV** : liste des RDV d'une date (par défaut demain), sélection et envoi. Envoi automatique chaque jour à 16 h UTC (17 h en hiver) via Vercel Cron (`/api/cron/rappels`, protégé par `CRON_SECRET`), un seul rappel par RDV. Bouton « Envoyer le rappel » aussi sur chaque fiche RDV.
+- **Échéances** : véhicules dont le dernier contrôle « Effectué » date de presque 2 ans (5 ans pour un véhicule de collection) → relance avec lien de réservation et lien de désinscription.
+- **Historique** des envois ; e-mail de confirmation envoyé automatiquement à chaque réservation en ligne.
+
+Variables : `BREVO_API_KEY` (ou `RESEND_API_KEY`), `MAIL_FROM` (ex. `Idéal CT 68 <rdv@controletechnique-colmar.fr>`, domaine vérifié chez le prestataire), `MAIL_REPLY_TO` (facultatif), `CRON_SECRET`.

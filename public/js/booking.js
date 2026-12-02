@@ -230,7 +230,7 @@
       centre: state.centre, prestation: state.prestation, date: state.date, time: state.time,
       first_name: f.first_name.value, last_name: f.last_name.value, phone: f.phone.value, email: f.email.value,
       plate: f.plate.value, fuel: f.fuel.value, vehicle: f.vehicle.value, notes: f.notes.value,
-      consent: f.consent.checked, website: f.website.value,
+      consent: f.consent.checked, no_reminder: f.no_reminder ? f.no_reminder.checked : false, website: f.website.value,
     };
     submit.disabled = true;
     submit.textContent = 'Enregistrement…';

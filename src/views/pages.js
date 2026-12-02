@@ -721,6 +721,7 @@ export function bookingPage(query) {
           <label class="field field-full"><span>Marque et modèle <em>(facultatif)</em></span><input name="vehicle" maxlength="80" placeholder="Peugeot 308, Renault Kangoo…"></label>
           <label class="field field-full"><span>Remarque <em>(facultatif)</em></span><textarea name="notes" rows="2" maxlength="500" placeholder="Contre-visite d’un contrôle fait ailleurs, véhicule surbaissé…"></textarea></label>
           <label class="hp" aria-hidden="true">Site web <input name="website" tabindex="-1" autocomplete="off"></label>
+          <label class="check field-full"><input type="checkbox" name="no_reminder"> <span>Je ne souhaite pas recevoir le rappel par e-mail avant l’échéance de mon prochain contrôle technique.</span></label>
           <label class="check field-full"><input type="checkbox" name="consent" required> <span>J’accepte que mes coordonnées soient utilisées pour gérer ce rendez-vous (<a href="/mentions-legales" target="_blank">confidentialité</a>).</span></label>
         </div>
       </fieldset>
@@ -867,4 +868,18 @@ ${ctaBand(`Votre contrôle technique à côté de ${esc(names[0])}`)}`;
     body,
     jsonld: [faqLd(faq)],
   });
+}
+
+// ---------------------------------------------------------------- Désinscription des rappels
+export function unsubscribePage({ email, sig, valid, done }) {
+  const body = `<section class="section"><div class="wrap narrow"><div class="confirm">
+    <h1>${done ? 'C’est noté' : 'Rappels d’échéance'}</h1>
+    ${!valid ? '<p>Ce lien n’est pas valide. Écrivez-nous pour ne plus recevoir nos rappels.</p>'
+      : done ? `<p>L’adresse <strong>${esc(email)}</strong> ne recevra plus nos rappels d’échéance du contrôle technique. Les e-mails liés à un rendez-vous que vous prenez restent envoyés.</p>`
+      : `<p>Vous ne souhaitez plus recevoir les rappels d’échéance du contrôle technique à l’adresse <strong>${esc(email)}</strong> ?</p>
+        <form method="post" action="/rappels/desabonner"><input type="hidden" name="e" value="${esc(email)}"><input type="hidden" name="s" value="${esc(sig)}">
+        <button class="btn btn-primary" type="submit">Confirmer la désinscription</button></form>`}
+    <p style="margin-top:18px"><a href="/">Retour au site</a></p>
+  </div></div></section>`;
+  return layout({ title: `Rappels e-mail – ${site.name}`, description: 'Gestion des rappels par e-mail.', path: '/rappels/desabonner', noindex: true, body });
 }

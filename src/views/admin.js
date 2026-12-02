@@ -11,6 +11,7 @@ const NAV = [
   ['/admin/horaires', 'Horaires', 'clock'],
   ['/admin/fermetures', 'Fermetures', 'ban'],
   ['/admin/tarifs', 'Tarifs', 'euro'],
+  ['/admin/rappels', 'Rappels e-mail', 'mail'],
   ['/admin/google-agenda', 'Google Agenda', 'calendar'],
   ['/admin/compte', 'Compte', 'user'],
 ];
@@ -20,6 +21,7 @@ const MSG = {
   created: 'Rendez-vous créé.',
   deleted: 'Élément supprimé.',
   pw: 'Mot de passe modifié.',
+  mail: 'Rappel envoyé par e-mail au client.',
 };
 
 export function adminLayout({ title, active, body, session, url, wide = false }) {
@@ -60,7 +62,7 @@ export function adminLayout({ title, active, body, session, url, wide = false })
 <nav class="tabbar" aria-label="Navigation">
   ${[['/admin', 'Accueil', 'dashboard'], ['/admin/agenda', 'Agenda', 'calendar'], ['/admin/rdv', 'RDV', 'list'], ['/admin/horaires', 'Horaires', 'clock']]
     .map(([u, n, ic]) => `<a href="${u}"${active === u ? ' aria-current="page"' : ''}>${icon(ic)}<span>${n}</span></a>`).join('')}
-  <button type="button" class="tab-more" aria-controls="side" aria-expanded="false"${['/admin/fermetures', '/admin/tarifs', '/admin/google-agenda', '/admin/compte'].includes(active) ? ' aria-current="page"' : ''}>${icon('menu')}<span>Plus</span></button>
+  <button type="button" class="tab-more" aria-controls="side" aria-expanded="false"${['/admin/fermetures', '/admin/tarifs', '/admin/rappels', '/admin/google-agenda', '/admin/compte'].includes(active) ? ' aria-current="page"' : ''}>${icon('menu')}<span>Plus</span></button>
 </nav>
 <div class="side-backdrop" hidden></div>
 <script src="/assets/js/admin.js?v=${ASSET_V}" defer></script>
@@ -312,6 +314,11 @@ ${error ? `<div class="flash flash-err" role="alert">${icon('alert')} ${esc(erro
     <a class="btn" href="/admin/agenda?centre=${esc(b.center_id || centerList[0].id)}">Retour</a>
   </div>
 </form>
+${isNew || b.status !== 'confirmed' ? '' : `<form method="post" action="/admin/rdv/${b.id}/rappel" class="panel mail-panel" data-confirm="Envoyer un rappel par e-mail à ${esc(b.email || 'ce client')} ?">
+  ${csrfField(session)}
+  <div><strong>${icon('mail')} Rappel par e-mail</strong><p class="small muted">${b.email ? `Envoie au client un rappel de ce rendez-vous à ${esc(b.email)}.` : 'Aucune adresse e-mail pour ce client : ajoutez-la ci-dessus pour envoyer un rappel.'}</p></div>
+  <div class="mail-actions"><a class="btn" href="/admin/rappels/apercu?type=rdv&id=${b.id}" target="_blank">Aperçu</a><button class="btn btn-primary" type="submit"${b.email ? '' : ' disabled'}>Envoyer le rappel</button></div>
+</form>`}
 ${isNew ? '' : `<form method="post" action="/admin/rdv/${b.id}/supprimer" class="danger-zone" data-confirm="Supprimer définitivement ce rendez-vous ? Préférez le statut « Annulé » pour garder une trace.">
   ${csrfField(session)}<button class="btn btn-danger-ghost" type="submit">Supprimer définitivement</button>
 </form>`}`;
@@ -479,3 +486,77 @@ ${result?.error ? `<div class="flash flash-err" role="alert">${icon('alert')} ${
 </section>`;
   return adminLayout({ title: 'Google Agenda', active: '/admin/google-agenda', body, session, url });
 }
+
+// ------------------------------------------------------------------ Rappels e-mail
+export function remindersPage({ session, url, date, days, rdv, due, log, status, cron }) {
+  const tab = url.searchParams.get('tab') || 'rdv';
+  const sent = url.searchParams.get('sent');
+  const tabs = [['rdv', 'Rappels de RDV', rdv.filter((b) => !b.reminded && b.email).length], ['echeances', 'Échéances', due.filter((b) => !b.reminded && !b.booked && !b.optedOut && b.email).length], ['journal', 'Historique', 0]];
+  const preview = (type, id) => `<a class="btn btn-xs" href="/admin/rappels/apercu?type=${type}&id=${id}" target="_blank">Aperçu</a>`;
+
+  const rdvTab = `
+  <form method="get" class="toolbar mail-filter"><input type="hidden" name="tab" value="rdv">
+    <label class="field"><span>Rendez-vous du</span><input type="date" name="date" value="${date}" data-autosubmit></label>
+  </form>
+  <form method="post" action="/admin/rappels" class="panel panel-flush">
+    ${csrfField(session)}<input type="hidden" name="action" value="rdv"><input type="hidden" name="date" value="${date}"><input type="hidden" name="ids" value="${rdv.map((b) => b.id).join(',')}">
+    <header class="panel-head"><h2>${rdv.length} RDV confirmé${rdv.length > 1 ? 's' : ''} le ${esc(fmtDateLong(date))}</h2>
+      ${rdv.length ? '<label class="check check-all"><input type="checkbox" data-check-all> Tout sélectionner</label>' : ''}</header>
+    ${rdv.length ? `<div class="table-wrap"><table class="table table-stack mail-table"><tbody>${rdv.map((b) => `<tr>
+      <td class="td-time"><label class="check"><input type="checkbox" name="sel_${b.id}" value="1"${!b.email ? ' disabled' : !b.reminded ? ' checked' : ''}></label></td>
+      <td class="td-main"><a href="/admin/rdv/${b.id}"><strong>${b.start_time}</strong> ${esc(b.last_name)} ${esc(b.first_name)}</a><br><small class="muted">${esc(b.email || 'pas d’e-mail')} · ${esc(b.service_name)}</small></td>
+      <td class="td-status">${!b.email ? '<span class="badge badge-cancelled">Sans e-mail</span>' : b.reminded ? '<span class="badge badge-done">Rappel envoyé</span>' : '<span class="badge badge-confirmed">À envoyer</span>'}</td>
+      <td class="td-actions">${preview('rdv', b.id)}</td></tr>`).join('')}</tbody></table></div>
+    <div class="form-actions form-actions-pad"><button class="btn btn-primary" type="submit"${status.configured ? '' : ' disabled'}>${icon('mail')} Envoyer les rappels sélectionnés</button></div>`
+    : '<p class="empty">Aucun rendez-vous confirmé ce jour-là.</p>'}
+  </form>
+  <p class="small muted">${cron ? '✔ Envoi automatique activé : chaque jour vers 17 h, les clients du lendemain reçoivent leur rappel (un seul envoi par RDV).' : 'Envoi automatique désactivé : ajoutez la variable <code>CRON_SECRET</code> dans Vercel pour que les rappels du lendemain partent seuls chaque jour vers 17 h.'}</p>`;
+
+  const dueTab = `
+  <form method="get" class="toolbar mail-filter"><input type="hidden" name="tab" value="echeances">
+    <label class="field"><span>Échéance dans les</span><select name="jours" data-autosubmit>${[30, 45, 60, 90].map((n) => `<option value="${n}"${n === days ? ' selected' : ''}>${n} prochains jours</option>`).join('')}</select></label>
+  </form>
+  <form method="post" action="/admin/rappels" class="panel panel-flush">
+    ${csrfField(session)}<input type="hidden" name="action" value="echeance"><input type="hidden" name="jours" value="${days}">
+    <header class="panel-head"><h2>${due.length} véhicule${due.length > 1 ? 's' : ''} à recontrôler</h2>
+      ${due.length ? '<label class="check check-all"><input type="checkbox" data-check-all> Tout sélectionner</label>' : ''}</header>
+    ${due.length ? `<div class="table-wrap"><table class="table table-stack mail-table"><tbody>${due.map((b) => {
+      const blocked = !b.email || b.optedOut;
+      const badge = !b.email ? '<span class="badge badge-cancelled">Sans e-mail</span>' : b.optedOut ? '<span class="badge badge-cancelled">Désinscrit</span>'
+        : b.booked ? '<span class="badge badge-done">Déjà réservé</span>' : b.reminded ? '<span class="badge badge-done">Rappel envoyé</span>' : '<span class="badge badge-warn">À relancer</span>';
+      return `<tr>
+      <td class="td-time"><label class="check"><input type="checkbox" name="sel_${b.id}" value="1"${blocked ? ' disabled' : !b.reminded && !b.booked ? ' checked' : ''}></label></td>
+      <td class="td-main"><strong><span class="plate">${esc(b.plate)}</span> avant le ${esc(fmtDateNum(b.due))}</strong><br><small class="muted">${esc(b.last_name)} ${esc(b.first_name)} · ${esc(b.email || 'pas d’e-mail')} · dernier contrôle le ${esc(fmtDateNum(b.date))}</small></td>
+      <td class="td-status">${badge}</td>
+      <td class="td-actions">${b.email ? preview('echeance', b.id) : ''}</td></tr>`;
+    }).join('')}</tbody></table></div>
+    <div class="form-actions form-actions-pad"><button class="btn btn-primary" type="submit"${status.configured ? '' : ' disabled'}>${icon('mail')} Envoyer les rappels d’échéance</button></div>`
+    : '<p class="empty">Aucun véhicule contrôlé chez vous n’arrive à échéance sur cette période.</p>'}
+  </form>
+  <p class="small muted">Calcul : dernier contrôle « Effectué » + 2 ans (5 ans pour un véhicule de collection). Chaque e-mail contient un lien de désinscription ; les clients peuvent aussi refuser ce rappel en réservant.</p>`;
+
+  const logTab = `<section class="panel panel-flush">
+    ${log.length ? `<div class="table-wrap"><table class="table table-stack"><thead><tr><th>Date</th><th>Type</th><th>Destinataire</th><th>Statut</th></tr></thead><tbody>${log.map((l) => `<tr>
+      <td class="td-time"><small>${esc(new Date(l.created_at + 'Z').toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }))}</small></td>
+      <td class="td-main"><strong>${esc(KIND_LABEL[l.kind] || l.kind)}</strong>${l.ref ? ` · <a href="/admin/rdv/${l.booking_id}">${esc(l.ref)}</a>` : ''}<br><small class="muted">${esc(l.email)}</small>${l.error ? `<br><small class="txt-err">${esc(l.error)}</small>` : ''}</td>
+      <td class="td-status">${l.status === 'sent' ? '<span class="badge badge-done">Envoyé</span>' : '<span class="badge badge-warn">Échec</span>'}</td></tr>`).join('')}</tbody></table></div>`
+    : '<p class="empty">Aucun e-mail envoyé pour le moment.</p>'}
+  </section>`;
+
+  const body = `
+<header class="page-head"><div><h1>Rappels par e-mail</h1><p class="muted">Rappel de rendez-vous la veille, relance avant l’échéance du prochain contrôle, confirmation automatique des réservations.</p></div></header>
+${sent ? `<div class="flash flash-ok" role="status">${icon('check')} ${esc(sent)} e-mail${Number(sent) > 1 ? 's' : ''} envoyé${Number(sent) > 1 ? 's' : ''}.</div>` : ''}
+${status.configured ? '' : `<div class="panel setup-mail">
+  <h2>${icon('alert')} Envoi d’e-mails à activer</h2>
+  <p>Les listes ci-dessous fonctionnent déjà ; pour envoyer, créez un compte gratuit chez <a href="https://www.brevo.com/fr/" target="_blank" rel="noopener">Brevo</a> (français, 300 e-mails/jour gratuits) ou <a href="https://resend.com" target="_blank" rel="noopener">Resend</a>, vérifiez le domaine expéditeur, puis ajoutez dans Vercel :</p>
+  <ul class="plain-list">
+    <li><code>BREVO_API_KEY</code> (ou <code>RESEND_API_KEY</code>) : la clé API, en type « Sensitive »</li>
+    <li><code>MAIL_FROM</code> : ex. <code>Idéal CT 68 &lt;rdv@controletechnique-colmar.fr&gt;</code></li>
+    <li><code>CRON_SECRET</code> : une longue chaîne aléatoire, pour l’envoi automatique quotidien</li>
+  </ul>
+</div>`}
+<nav class="tabs" aria-label="Rappels">${tabs.map(([k, l, n]) => `<a href="?tab=${k}&date=${date}&jours=${days}"${tab === k ? ' aria-current="page"' : ''}>${l}${n ? ` <span class="tab-count">${n}</span>` : ''}</a>`).join('')}</nav>
+${tab === 'echeances' ? dueTab : tab === 'journal' ? logTab : rdvTab}`;
+  return adminLayout({ title: 'Rappels e-mail', active: '/admin/rappels', body, session, url });
+}
+const KIND_LABEL = { confirmation: 'Confirmation de RDV', rappel_rdv: 'Rappel de RDV', echeance: 'Rappel d’échéance' };

@@ -5,6 +5,7 @@ import { html, redirect, send, readBody, parseForm, parseCookies, rateLimited, c
 import * as V from '../views/admin.js';
 import { syncBooking, removeEventSafe, gcalStatus, testConnection, syncUpcoming, feedKey } from '../gcal.js';
 import { site } from '../config.js';
+import * as M from '../mail.js';
 import { validateBooking } from './public.js';
 import { weekHours, fits } from '../slots.js';
 import { parisNow, isDate, isTime, addDays, mondayOf, toMin, fromMin, euros } from '../time.js';
@@ -328,6 +329,51 @@ export function adminRoutes(r) {
     db.prepare('INSERT INTO services (id, name, description, price_cents, duration_min, sort) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, name, String(form.description || '').trim().slice(0, 240), price, dur, sort);
     redirect(res, '/admin/tarifs?ok=saved');
+  }));
+
+  // ---------------- Rappels e-mail ----------------
+  const remindersData = (url) => {
+    const { date: today } = parisNow();
+    const date = isDate(url.searchParams.get('date')) ? url.searchParams.get('date') : addDays(today, 1);
+    const days = [30, 45, 60, 90].includes(Number(url.searchParams.get('jours'))) ? Number(url.searchParams.get('jours')) : 45;
+    return { date, days, rdv: M.rdvForDate(date), due: M.dueSoon(days), log: M.recentLog(40), status: M.mailStatus(), cron: !!process.env.CRON_SECRET };
+  };
+  r.get('/admin/rappels', guard((req, res, { session, url }) => html(res, V.remindersPage({ session, url, ...remindersData(url) }))));
+
+  r.post('/admin/rappels', guard(async (req, res, { session, url, form }) => {
+    const ids = String(form.ids || '').split(',').map(Number).filter(Boolean);
+    const selected = new Set(Object.keys(form).filter((k) => k.startsWith('sel_')).map((k) => Number(k.slice(4))));
+    let ok = 0;
+    let fail = 0;
+    let lastErr = '';
+    const tally = (r) => { if (r.ok) ok++; else { fail++; lastErr = r.error; } };
+    if (form.action === 'rdv') {
+      for (const id of ids) if (selected.has(id)) { const b = M.getBooking(id); if (b) tally(await M.sendRdvReminder(b)); }
+    } else if (form.action === 'echeance') {
+      const due = M.dueSoon(Number(form.jours) || 45);
+      for (const b of due) if (selected.has(b.id)) tally(await M.sendEcheance(b));
+    }
+    const back = new URLSearchParams({ date: form.date || '', jours: form.jours || '', tab: form.action === 'echeance' ? 'echeances' : 'rdv' });
+    if (!ok && !fail) back.set('err', 'Aucun destinataire sélectionné.');
+    else if (fail) back.set('err', `${ok} e-mail(s) envoyé(s), ${fail} en échec. ${lastErr}`);
+    else back.set('sent', String(ok));
+    redirect(res, `/admin/rappels?${back}`);
+  }));
+
+  r.get('/admin/rappels/apercu', guard((req, res, { url }) => {
+    const b = M.getBooking(Number(url.searchParams.get('id')));
+    if (!b) return send(res, 404, 'RDV introuvable', { 'Content-Type': 'text/plain; charset=utf-8' });
+    const type = url.searchParams.get('type');
+    const t = type === 'echeance' ? M.tplEcheance(b, M.dueSoon(365).find((x) => x.id === b.id)?.due || addDays(b.date, 730))
+      : type === 'confirmation' ? M.tplConfirmation(b) : M.tplRappelRdv(b);
+    send(res, 200, t.html, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; img-src 'self' https: data:; style-src 'unsafe-inline'; frame-ancestors 'self'", 'X-Frame-Options': 'SAMEORIGIN' });
+  }));
+
+  r.post('/admin/rdv/:id/rappel', guard(async (req, res, { params }) => {
+    const b = M.getBooking(Number(params.id));
+    if (!b) return redirect(res, '/admin/rdv');
+    const r2 = await M.sendRdvReminder(b);
+    redirect(res, `/admin/rdv/${b.id}?${r2.ok ? 'ok=mail' : `err=${encodeURIComponent(r2.error)}`}`);
   }));
 
   // ---------------- Google Agenda ----------------

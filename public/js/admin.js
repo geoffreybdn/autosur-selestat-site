@@ -66,6 +66,12 @@
     });
   });
 
+  document.querySelectorAll('[data-check-all]').forEach(function (all) {
+    var boxes = all.closest('form').querySelectorAll('input[type="checkbox"][name^="sel_"]:not([disabled])');
+    all.checked = boxes.length > 0 && Array.prototype.every.call(boxes, function (b) { return b.checked; });
+    all.addEventListener('change', function () { boxes.forEach(function (b) { b.checked = all.checked; }); });
+  });
+
   document.querySelectorAll('.input-plate').forEach(function (i) {
     i.addEventListener('input', function () { var p = i.selectionStart; i.value = i.value.toUpperCase(); try { i.setSelectionRange(p, p); } catch (_) {} });
   });
