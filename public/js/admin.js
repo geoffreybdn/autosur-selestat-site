@@ -56,6 +56,16 @@
     if (chip) chip.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
 
+  document.querySelectorAll('[data-copy]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var input = document.querySelector(btn.getAttribute('data-copy'));
+      input.select();
+      (navigator.clipboard ? navigator.clipboard.writeText(input.value) : Promise.reject()).catch(function () { document.execCommand('copy'); });
+      btn.textContent = 'Copié ✓';
+      setTimeout(function () { btn.textContent = 'Copier'; }, 2000);
+    });
+  });
+
   document.querySelectorAll('.input-plate').forEach(function (i) {
     i.addEventListener('input', function () { var p = i.selectionStart; i.value = i.value.toUpperCase(); try { i.setSelectionRange(p, p); } catch (_) {} });
   });

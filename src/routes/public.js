@@ -3,6 +3,7 @@ import { db, tx, getService, newRef, newToken, getCenterRow } from '../db.js';
 import { html, json, redirect, send, readBody, rateLimited, clientIp } from '../http.js';
 import * as P from '../views/pages.js';
 import { computeDay, freeTimes, nextFree, fits } from '../slots.js';
+import { syncBooking, icsFeed, feedKey } from '../gcal.js';
 import { parisNow, isDate, isTime, addDays, toMin, fromMin, fmtDateLong, fmtDateShort, fmtHour, parisToUtcMs } from '../time.js';
 
 const LAST_MOD = new Date().toISOString().slice(0, 10);
@@ -28,12 +29,13 @@ export function publicRoutes(r) {
     html(res, P.confirmationPage(b, { justBooked: url.searchParams.has('nouveau'), cancelled: url.searchParams.has('annule'), canCancel: canCancel(b) }));
   });
 
-  r.post('/rendez-vous/gerer/:token/annuler', (req, res, { params }) => {
+  r.post('/rendez-vous/gerer/:token/annuler', async (req, res, { params }) => {
     const b = bookingByToken(params.token);
     if (!b) return html(res, P.notFoundPage(), 404);
     if (canCancel(b)) {
       db.prepare("UPDATE bookings SET status = 'cancelled', updated_at = datetime('now'), notes = trim(notes || char(10) || ?) WHERE id = ?")
         .run(`Annulé en ligne par le client le ${new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}`, b.id);
+      await syncBooking(b.id);
     }
     redirect(res, `/rendez-vous/gerer/${b.token}?annule`);
   });
@@ -118,11 +120,23 @@ export function publicRoutes(r) {
         return { ref, token };
       });
       if (result.error) return json(res, result, 409);
+      const created = db.prepare('SELECT id FROM bookings WHERE token = ?').get(result.token);
+      if (created) await syncBooking(created.id);
       json(res, { ok: true, ref: result.ref, url: `/rendez-vous/gerer/${result.token}?nouveau` }, 201);
     } catch (e) {
       console.error(e);
       json(res, { error: 'Erreur lors de l’enregistrement. Merci de réessayer.' }, 500);
     }
+  });
+
+  // ---------------- Flux d'abonnement agenda (Google Agenda, Apple, Outlook) ----------------
+  r.get('/agenda/:key', (req, res, { params }) => {
+    if (params.key !== `${feedKey()}.ics`) return send(res, 404, 'Not found', { 'Content-Type': 'text/plain' });
+    send(res, 200, icsFeed(addDays(parisNow().date, -30)), {
+      'Content-Type': 'text/calendar; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Robots-Tag': 'noindex',
+    });
   });
 
   // ---------------- SEO ----------------

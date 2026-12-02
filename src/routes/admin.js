@@ -3,6 +3,8 @@ import { centers, centerList, STATUS } from '../config.js';
 import { db, tx, getService, getCenterRow, listServices, scheduleFor, bookingsOn, closuresOn, newRef, newToken, verifyPassword, hashPassword } from '../db.js';
 import { html, redirect, send, readBody, parseForm, parseCookies, rateLimited, clientIp } from '../http.js';
 import * as V from '../views/admin.js';
+import { syncBooking, removeEventSafe, gcalStatus, testConnection, syncUpcoming, feedKey } from '../gcal.js';
+import { site } from '../config.js';
 import { validateBooking } from './public.js';
 import { weekHours, fits } from '../slots.js';
 import { parisNow, isDate, isTime, addDays, mondayOf, toMin, fromMin, euros } from '../time.js';
@@ -185,8 +187,9 @@ export function adminRoutes(r) {
     html(res, V.bookingFormPage({ session, url, b, services: listServices(true), isNew: true }));
   }));
 
-  r.post('/admin/rdv/nouveau', guard((req, res, { session, url, form }) => {
+  r.post('/admin/rdv/nouveau', guard(async (req, res, { session, url, form }) => {
     const result = saveBooking(null, form);
+    if (result.id) await syncBooking(result.id);
     if (result.error) return html(res, V.bookingFormPage({ session, url, b: formToBooking(form), services: listServices(true), isNew: true, error: result.error }), 422);
     redirect(res, `/admin/agenda?centre=${form.centre}&semaine=${form.date}&ok=created`);
   }));
@@ -197,23 +200,29 @@ export function adminRoutes(r) {
     html(res, V.bookingFormPage({ session, url, b, services: listServices(true), isNew: false }));
   }));
 
-  r.post('/admin/rdv/:id', guard((req, res, { session, url, params, form }) => {
+  r.post('/admin/rdv/:id', guard(async (req, res, { session, url, params, form }) => {
     const existing = db.prepare(`${BOOKING_SELECT} WHERE b.id = ?`).get(Number(params.id));
     if (!existing) return redirect(res, '/admin/rdv');
     const result = saveBooking(existing, form);
     if (result.error) {
       return html(res, V.bookingFormPage({ session, url, b: { ...existing, ...formToBooking(form) }, services: listServices(true), isNew: false, error: result.error }), 422);
     }
+    await syncBooking(existing.id);
     redirect(res, `/admin/rdv/${existing.id}?ok=saved`);
   }));
 
-  r.post('/admin/rdv/:id/statut', guard((req, res, { params, form }) => {
-    if (STATUS[form.status]) db.prepare("UPDATE bookings SET status = ?, updated_at = datetime('now') WHERE id = ?").run(form.status, Number(params.id));
+  r.post('/admin/rdv/:id/statut', guard(async (req, res, { params, form }) => {
+    if (STATUS[form.status]) {
+      db.prepare("UPDATE bookings SET status = ?, updated_at = datetime('now') WHERE id = ?").run(form.status, Number(params.id));
+      await syncBooking(Number(params.id));
+    }
     const back = /^\/admin(\/|$|\?)/.test(form.back || '') ? form.back : '/admin';
     redirect(res, back + (back.includes('?') ? '&' : '?') + 'ok=saved');
   }));
 
-  r.post('/admin/rdv/:id/supprimer', guard((req, res, { params }) => {
+  r.post('/admin/rdv/:id/supprimer', guard(async (req, res, { params }) => {
+    const b = db.prepare('SELECT * FROM bookings WHERE id = ?').get(Number(params.id));
+    if (b) await removeEventSafe(b);
     db.prepare('DELETE FROM bookings WHERE id = ?').run(Number(params.id));
     redirect(res, '/admin/rdv?ok=deleted');
   }));
@@ -321,6 +330,31 @@ export function adminRoutes(r) {
     redirect(res, '/admin/tarifs?ok=saved');
   }));
 
+  // ---------------- Google Agenda ----------------
+  r.get('/admin/google-agenda', guard((req, res, { session, url }) => {
+    const { date: today } = parisNow();
+    const stats = db.prepare(`SELECT COUNT(*) AS total, SUM(gcal_synced_at IS NOT NULL AND gcal_error IS NULL) AS synced, SUM(gcal_error IS NOT NULL) AS errors
+      FROM bookings WHERE date >= ? AND status != 'cancelled'`).get(today);
+    const lastErrors = db.prepare("SELECT ref, date, start_time, gcal_error FROM bookings WHERE gcal_error IS NOT NULL ORDER BY updated_at DESC LIMIT 5").all();
+    html(res, V.googlePage({ session, url, status: gcalStatus(), stats, lastErrors, feedUrl: `${site.baseUrl}/agenda/${feedKey()}.ics`, result: null }));
+  }));
+
+  r.post('/admin/google-agenda', guard(async (req, res, { session, url, form }) => {
+    const { date: today } = parisNow();
+    let result;
+    if (form.action === 'test') {
+      const t = await testConnection();
+      result = t.ok ? { ok: `Connexion réussie à l’agenda « ${t.summary} » (${t.timeZone}).` } : { error: t.error };
+    } else if (form.action === 'sync') {
+      const s = await syncUpcoming(today);
+      result = s.failed ? { error: `${s.ok} RDV synchronisés, ${s.failed} en échec. Dernière erreur : ${s.lastError}` } : { ok: `${s.ok} RDV à venir synchronisés avec Google Agenda.` };
+    }
+    const stats = db.prepare(`SELECT COUNT(*) AS total, SUM(gcal_synced_at IS NOT NULL AND gcal_error IS NULL) AS synced, SUM(gcal_error IS NOT NULL) AS errors
+      FROM bookings WHERE date >= ? AND status != 'cancelled'`).get(today);
+    const lastErrors = db.prepare("SELECT ref, date, start_time, gcal_error FROM bookings WHERE gcal_error IS NOT NULL ORDER BY updated_at DESC LIMIT 5").all();
+    html(res, V.googlePage({ session, url, status: gcalStatus(), stats, lastErrors, feedUrl: `${site.baseUrl}/agenda/${feedKey()}.ics`, result }));
+  }));
+
   // ---------------- Compte ----------------
   r.get('/admin/compte', guard((req, res, { session, url }) => html(res, V.accountPage({ session, url, username: session.username }))));
 
@@ -393,10 +427,11 @@ function saveBooking(existing, form) {
     db.prepare(`UPDATE bookings SET center_id = ?, service_id = ?, date = ?, start_time = ?, end_time = ?, first_name = ?, last_name = ?,
       phone = ?, email = ?, plate = ?, vehicle = ?, fuel = ?, notes = ?, status = ?, price_cents = ?, updated_at = datetime('now') WHERE id = ?`)
       .run(...values, status, finalPrice, existing.id);
+    return { ok: true, id: existing.id };
   } else {
     db.prepare(`INSERT INTO bookings (center_id, service_id, date, start_time, end_time, first_name, last_name, phone, email, plate, vehicle, fuel, notes,
       ref, token, price_cents, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'admin')`)
       .run(...values, newRef(v.centre), newToken(), s.price_cents);
+    return { ok: true, id: Number(db.prepare('SELECT last_insert_rowid() AS id').get().id) };
   }
-  return { ok: true };
 }

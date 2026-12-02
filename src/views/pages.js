@@ -633,7 +633,7 @@ export function legalPage() {
   <p>${esc(l.host)}</p>
   <h2>Données personnelles</h2>
   <p>Les informations saisies lors de la prise de rendez-vous (nom, téléphone, e-mail, immatriculation, véhicule) sont utilisées uniquement pour organiser votre contrôle technique et vous contacter à son sujet. Elles ne sont ni vendues ni transmises à des tiers.</p>
-  <p>Elles sont conservées 3 ans après votre dernier rendez-vous, puis supprimées. Conformément au RGPD, vous pouvez demander l’accès, la rectification ou la suppression de vos données en écrivant à <a href="mailto:${site.email}">${esc(site.email)}</a>.</p>
+  <p>Votre rendez-vous est également inscrit dans l’agenda Google du centre, utilisé par le personnel pour organiser les contrôles. Elles sont conservées 3 ans après votre dernier rendez-vous, puis supprimées. Conformément au RGPD, vous pouvez demander l’accès, la rectification ou la suppression de vos données en écrivant à <a href="mailto:${site.email}">${esc(site.email)}</a>.</p>
   <h2>Cookies</h2>
   <p>Ce site n’utilise aucun cookie publicitaire ni outil de mesure d’audience. Seul un cookie technique est déposé sur l’espace d’administration réservé au personnel.</p>
   <p>Le plan d’accès est une carte Google Maps intégrée : en l’affichant, Google peut déposer ses propres cookies et collecter des données de navigation selon sa <a href="https://policies.google.com/privacy?hl=fr" target="_blank" rel="noopener">politique de confidentialité</a>.</p>

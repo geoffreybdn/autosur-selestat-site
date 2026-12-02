@@ -74,3 +74,10 @@ Les URL de l'ancien site sont conservées ou redirigées en 301 :
 - `/nos-prestations/` → `/tarifs` ; `/contact/` → `/contact` ; `/politique-de-confidentialite/` → `/mentions-legales`.
 
 Pour passer en production sur ce domaine : définir `BASE_URL=https://controletechnique-colmar.fr` dans Vercel (ce qui lève le « noindex »), ajouter le domaine au projet et modifier les DNS chez IONOS.
+
+## Google Agenda
+Chaque RDV (en ligne ou saisi dans l'admin) est créé, mis à jour, recoloré selon son statut ou supprimé dans le Google Agenda du centre, via un compte de service :
+- `GOOGLE_SERVICE_ACCOUNT_JSON` : contenu du fichier de clé JSON (variable « Sensitive » dans Vercel) ;
+- `GOOGLE_CALENDAR_ID` : agenda partagé avec l'adresse du compte de service, droit « Apporter des modifications aux événements ».
+
+Le pas-à-pas est affiché dans l'admin (menu « Google Agenda »), qui propose aussi un test de connexion, une resynchronisation des RDV à venir et un lien d'abonnement iCalendar privé (`/agenda/<clé>.ics`, clé fixée par `CALENDAR_FEED_KEY` si besoin).

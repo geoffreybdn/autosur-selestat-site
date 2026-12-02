@@ -11,6 +11,7 @@ const NAV = [
   ['/admin/horaires', 'Horaires', 'clock'],
   ['/admin/fermetures', 'Fermetures', 'ban'],
   ['/admin/tarifs', 'Tarifs', 'euro'],
+  ['/admin/google-agenda', 'Google Agenda', 'calendar'],
   ['/admin/compte', 'Compte', 'user'],
 ];
 
@@ -59,7 +60,7 @@ export function adminLayout({ title, active, body, session, url, wide = false })
 <nav class="tabbar" aria-label="Navigation">
   ${[['/admin', 'Accueil', 'dashboard'], ['/admin/agenda', 'Agenda', 'calendar'], ['/admin/rdv', 'RDV', 'list'], ['/admin/horaires', 'Horaires', 'clock']]
     .map(([u, n, ic]) => `<a href="${u}"${active === u ? ' aria-current="page"' : ''}>${icon(ic)}<span>${n}</span></a>`).join('')}
-  <button type="button" class="tab-more" aria-controls="side" aria-expanded="false"${['/admin/fermetures', '/admin/tarifs', '/admin/compte'].includes(active) ? ' aria-current="page"' : ''}>${icon('menu')}<span>Plus</span></button>
+  <button type="button" class="tab-more" aria-controls="side" aria-expanded="false"${['/admin/fermetures', '/admin/tarifs', '/admin/google-agenda', '/admin/compte'].includes(active) ? ' aria-current="page"' : ''}>${icon('menu')}<span>Plus</span></button>
 </nav>
 <div class="side-backdrop" hidden></div>
 <script src="/assets/js/admin.js?v=${ASSET_V}" defer></script>
@@ -276,7 +277,7 @@ export function bookingFormPage({ session, url, b, services, error, isNew }) {
   <div>
     <p class="muted"><a href="/admin/agenda?centre=${esc(b.center_id || centerList[0].id)}${b.date ? `&semaine=${b.date}` : ''}">${icon('chevronL', 'ic ic-sm')} Agenda</a></p>
     <h1>${isNew ? 'Nouveau rendez-vous' : `Rendez-vous ${esc(b.ref)}`}</h1>
-    ${isNew ? '' : `<p class="muted">${statusBadge(b.status)} · créé le ${esc(new Date(b.created_at + 'Z').toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }))} · ${b.source === 'admin' ? 'saisi par le centre' : 'réservé en ligne'}</p>`}
+    ${isNew ? '' : `<p class="muted">${b.gcal_error ? `<span class="badge badge-warn" title="${esc(b.gcal_error)}">Google Agenda : échec</span> · ` : b.gcal_synced_at ? '<span class="badge badge-done">Dans Google Agenda</span> · ' : ''}${statusBadge(b.status)} · créé le ${esc(new Date(b.created_at + 'Z').toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }))} · ${b.source === 'admin' ? 'saisi par le centre' : 'réservé en ligne'}</p>`}
   </div>
   ${isNew ? '' : `<a class="btn" href="/rendez-vous/gerer/${esc(b.token)}" target="_blank">${icon('external')} Page client</a>`}
 </header>
@@ -433,4 +434,48 @@ ${error ? `<div class="flash flash-err">${esc(error)}</div>` : ''}
   <div class="form-actions"><button class="btn btn-primary" type="submit">Mettre à jour</button></div>
 </form>`;
   return adminLayout({ title: 'Compte', active: '/admin/compte', body, session, url });
+}
+
+// ------------------------------------------------------------------ Google Agenda
+export function googlePage({ session, url, status, stats, lastErrors, feedUrl, result }) {
+  const step = (n, t, d) => `<li><span class="step-n">${n}</span><div><strong>${t}</strong><p>${d}</p></div></li>`;
+  const body = `
+<header class="page-head"><div><h1>Google Agenda</h1><p class="muted">Chaque rendez-vous (réservé en ligne ou saisi ici) est ajouté, mis à jour ou retiré automatiquement de l’agenda Google du centre.</p></div></header>
+${result?.ok ? `<div class="flash flash-ok" role="status">${icon('check')} ${esc(result.ok)}</div>` : ''}
+${result?.error ? `<div class="flash flash-err" role="alert">${icon('alert')} ${esc(result.error)}</div>` : ''}
+
+<section class="panel">
+  <header class="panel-head"><h2>Synchronisation en temps réel</h2>
+    ${status.configured ? '<span class="badge badge-done">Activée</span>' : '<span class="badge badge-cancelled">Non configurée</span>'}</header>
+  ${status.configured ? `
+  <dl class="kv">
+    <div><dt>Agenda</dt><dd>${esc(status.calendarId)}</dd></div>
+    <div><dt>Compte de service</dt><dd><code>${esc(status.serviceEmail)}</code></dd></div>
+    <div><dt>RDV à venir</dt><dd>${stats.total || 0} · ${stats.synced || 0} synchronisés${stats.errors ? ` · <strong class="txt-err">${stats.errors} en échec</strong>` : ''}</dd></div>
+  </dl>
+  <form method="post" class="form-actions">
+    <input type="hidden" name="csrf" value="${esc(session.csrf)}">
+    <button class="btn" name="action" value="test">${icon('check')} Tester la connexion</button>
+    <button class="btn btn-primary" name="action" value="sync">${icon('calendar')} Synchroniser tous les RDV à venir</button>
+  </form>
+  ${lastErrors.length ? `<h3 class="form-section">Dernières erreurs</h3><ul class="plain-list">${lastErrors.map((e) => `<li><strong>${esc(e.ref)}</strong> (${esc(fmtDateNum(e.date))} ${esc(e.start_time)}) — ${esc(e.gcal_error)}</li>`).join('')}</ul>` : ''}
+  <p class="small muted">Couleurs dans Google Agenda : bleu = réservé en ligne, violet = pris par téléphone, vert = effectué, orange = absent. Les RDV annulés ou supprimés sont retirés de l’agenda.</p>
+  ` : `
+  <p>Pour activer la synchronisation, il faut créer une fois un « compte de service » Google (gratuit) et lui donner accès à l’agenda du centre :</p>
+  <ol class="setup-steps">
+    ${step(1, 'Créer un projet Google Cloud', 'Sur <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a>, avec le compte Google du centre : « Nouveau projet », nom « Idéal CT ».')}
+    ${step(2, 'Activer l’API Google Calendar', 'Menu « API et services » → « Bibliothèque » → rechercher <em>Google Calendar API</em> → « Activer ».')}
+    ${step(3, 'Créer un compte de service et sa clé', '« API et services » → « Identifiants » → « Créer des identifiants » → « Compte de service ». Puis, dans ce compte : onglet « Clés » → « Ajouter une clé » → JSON. Un fichier .json est téléchargé.')}
+    ${step(4, 'Partager l’agenda avec ce compte', 'Dans Google Agenda (ordinateur) : paramètres de l’agenda du centre → « Partager avec des personnes » → ajouter l’adresse <code>…@….iam.gserviceaccount.com</code> du compte de service avec le droit « Apporter des modifications aux événements ».')}
+    ${step(5, 'Renseigner Vercel', 'Projet Vercel → Settings → Environment Variables : <code>GOOGLE_SERVICE_ACCOUNT_JSON</code> = tout le contenu du fichier .json (type « Sensitive ») et <code>GOOGLE_CALENDAR_ID</code> = l’identifiant de l’agenda (ex. idealct68@gmail.com, visible dans « Intégrer l’agenda »). Puis redéployer.')}
+  </ol>`}
+</section>
+
+<section class="panel">
+  <header class="panel-head"><h2>Abonnement (sans configuration)</h2><span class="badge badge-confirmed">Disponible</span></header>
+  <p>Alternative immédiate : abonnez Google Agenda, l’iPhone ou Outlook à ce lien privé. Les RDV y apparaissent en lecture seule ; Google le rafraîchit toutes les quelques heures (la synchronisation ci-dessus est instantanée).</p>
+  <div class="copy-row"><input readonly value="${esc(feedUrl)}" id="feed-url" aria-label="Lien d’abonnement"><button class="btn" type="button" data-copy="#feed-url">Copier</button></div>
+  <p class="small muted">Google Agenda → « Autres agendas » → « + » → « À partir de l’URL ». Ce lien donne accès aux noms et téléphones des clients : ne le partagez pas.</p>
+</section>`;
+  return adminLayout({ title: 'Google Agenda', active: '/admin/google-agenda', body, session, url });
 }
