@@ -488,7 +488,7 @@ ${result?.error ? `<div class="flash flash-err" role="alert">${icon('alert')} ${
 }
 
 // ------------------------------------------------------------------ Rappels e-mail
-export function remindersPage({ session, url, date, days, rdv, due, log, status, cron }) {
+export function remindersPage({ session, url, date, days, rdv, due, log, status, cron, auto, lastRun }) {
   const tab = url.searchParams.get('tab') || 'rdv';
   const sent = url.searchParams.get('sent');
   const tabs = [['rdv', 'Rappels de RDV', rdv.filter((b) => !b.reminded && b.email).length], ['echeances', 'Échéances', due.filter((b) => !b.reminded && !b.booked && !b.optedOut && b.email).length], ['journal', 'Historique', 0]];
@@ -510,7 +510,7 @@ export function remindersPage({ session, url, date, days, rdv, due, log, status,
     <div class="form-actions form-actions-pad"><button class="btn btn-primary" type="submit"${status.configured ? '' : ' disabled'}>${icon('mail')} Envoyer les rappels sélectionnés</button></div>`
     : '<p class="empty">Aucun rendez-vous confirmé ce jour-là.</p>'}
   </form>
-  <p class="small muted">${cron ? '✔ Envoi automatique activé : chaque jour vers 17 h, les clients du lendemain reçoivent leur rappel (un seul envoi par RDV).' : 'Envoi automatique désactivé : ajoutez la variable <code>CRON_SECRET</code> dans Vercel pour que les rappels du lendemain partent seuls chaque jour vers 17 h.'}</p>`;
+`;
 
   const dueTab = `
   <form method="get" class="toolbar mail-filter"><input type="hidden" name="tab" value="echeances">
@@ -533,7 +533,7 @@ export function remindersPage({ session, url, date, days, rdv, due, log, status,
     <div class="form-actions form-actions-pad"><button class="btn btn-primary" type="submit"${status.configured ? '' : ' disabled'}>${icon('mail')} Envoyer les rappels d’échéance</button></div>`
     : '<p class="empty">Aucun véhicule contrôlé chez vous n’arrive à échéance sur cette période.</p>'}
   </form>
-  <p class="small muted">Calcul : dernier contrôle « Effectué » + 2 ans (5 ans pour un véhicule de collection). Chaque e-mail contient un lien de désinscription ; les clients peuvent aussi refuser ce rappel en réservant.</p>`;
+  <p class="small muted">${auto.echeance ? `Envoi automatique actif : chaque véhicule reçoit sa relance ${auto.days} jours avant l’échéance. ` : ''}Calcul : dernier contrôle « Effectué » + 2 ans (5 ans pour un véhicule de collection). Chaque e-mail contient un lien de désinscription ; les clients peuvent aussi refuser ce rappel en réservant.</p>`;
 
   const logTab = `<section class="panel panel-flush">
     ${log.length ? `<div class="table-wrap"><table class="table table-stack"><thead><tr><th>Date</th><th>Type</th><th>Destinataire</th><th>Statut</th></tr></thead><tbody>${log.map((l) => `<tr>
@@ -555,8 +555,30 @@ ${status.configured ? '' : `<div class="panel setup-mail">
     <li><code>CRON_SECRET</code> : une longue chaîne aléatoire, pour l’envoi automatique quotidien</li>
   </ul>
 </div>`}
+${autoPanel({ session, status, cron, auto, lastRun })}
 <nav class="tabs" aria-label="Rappels">${tabs.map(([k, l, n]) => `<a href="?tab=${k}&date=${date}&jours=${days}"${tab === k ? ' aria-current="page"' : ''}>${l}${n ? ` <span class="tab-count">${n}</span>` : ''}</a>`).join('')}</nav>
 ${tab === 'echeances' ? dueTab : tab === 'journal' ? logTab : rdvTab}`;
   return adminLayout({ title: 'Rappels e-mail', active: '/admin/rappels', body, session, url });
 }
 const KIND_LABEL = { confirmation: 'Confirmation de RDV', rappel_rdv: 'Rappel de RDV', echeance: 'Rappel d’échéance' };
+
+function autoPanel({ session, status, cron, auto, lastRun }) {
+  const running = status.configured && cron;
+  const state = !status.configured ? ['badge-cancelled', 'En attente de la configuration e-mail'] : !cron ? ['badge-warn', 'CRON_SECRET manquant'] : (auto.rdv || auto.echeance) ? ['badge-done', 'Actif'] : ['badge-cancelled', 'Désactivé'];
+  const last = lastRun ? `Dernier passage : ${esc(new Date(lastRun.at).toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }))} — ${lastRun.rdv.sent} rappel(s) de RDV, ${lastRun.echeance.sent} relance(s) d’échéance${lastRun.rdv.failed + lastRun.echeance.failed ? `, ${lastRun.rdv.failed + lastRun.echeance.failed} échec(s)` : ''}.` : 'Aucun passage pour le moment.';
+  return `<form method="post" action="/admin/rappels/auto" class="panel auto-panel">
+  <input type="hidden" name="csrf" value="${esc(session.csrf)}">
+  <header class="panel-head"><h2>${icon('clock')} Envoi automatique</h2><span class="badge ${state[0]}">${state[1]}</span></header>
+  <div class="auto-grid">
+    <label class="switch"><input type="checkbox" name="auto_rdv" value="1"${auto.rdv ? ' checked' : ''}><span>Rappel de RDV <small class="muted">— chaque jour vers 17 h, aux clients du lendemain</small></span></label>
+    <label class="switch"><input type="checkbox" name="auto_echeance" value="1"${auto.echeance ? ' checked' : ''}><span>Relance d’échéance <small class="muted">— envoyée</small>
+      <select name="echeance_days" class="input-inline">${[15, 21, 30, 45, 60].map((n) => `<option value="${n}"${auto.days === n ? ' selected' : ''}>${n} jours</option>`).join('')}</select>
+      <small class="muted">avant la date limite du prochain contrôle</small></span></label>
+  </div>
+  <p class="small muted">${running ? last : !status.configured ? 'Les envois partiront automatiquement dès que le service d’e-mail sera configuré (voir ci-dessous).' : 'Ajoutez <code>CRON_SECRET</code> dans Vercel pour déclencher le passage quotidien.'} Chaque client ne reçoit qu’un rappel par RDV et qu’une relance par échéance ; les désinscrits et les clients ayant déjà repris RDV sont exclus.</p>
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit" name="action" value="save">Enregistrer</button>
+    <button class="btn" type="submit" name="action" value="run"${status.configured ? '' : ' disabled'} data-confirm-click="Lancer maintenant l’envoi automatique (rappels de demain et relances d’échéance) ?">Lancer l’envoi maintenant</button>
+  </div>
+</form>`;
+}

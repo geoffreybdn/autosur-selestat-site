@@ -336,7 +336,7 @@ export function adminRoutes(r) {
     const { date: today } = parisNow();
     const date = isDate(url.searchParams.get('date')) ? url.searchParams.get('date') : addDays(today, 1);
     const days = [30, 45, 60, 90].includes(Number(url.searchParams.get('jours'))) ? Number(url.searchParams.get('jours')) : 45;
-    return { date, days, rdv: M.rdvForDate(date), due: M.dueSoon(days), log: M.recentLog(40), status: M.mailStatus(), cron: !!process.env.CRON_SECRET };
+    return { date, days, rdv: M.rdvForDate(date), due: M.dueSoon(days), log: M.recentLog(40), status: M.mailStatus(), cron: !!process.env.CRON_SECRET, auto: M.getAuto(), lastRun: M.lastAutoRun() };
   };
   r.get('/admin/rappels', guard((req, res, { session, url }) => html(res, V.remindersPage({ session, url, ...remindersData(url) }))));
 
@@ -358,6 +358,18 @@ export function adminRoutes(r) {
     else if (fail) back.set('err', `${ok} e-mail(s) envoyé(s), ${fail} en échec. ${lastErr}`);
     else back.set('sent', String(ok));
     redirect(res, `/admin/rappels?${back}`);
+  }));
+
+  r.post('/admin/rappels/auto', guard(async (req, res, { form }) => {
+    M.setAuto({ rdv: !!form.auto_rdv, echeance: !!form.auto_echeance, days: Number(form.echeance_days) });
+    if (form.action === 'run') {
+      if (!M.mailStatus().configured) return redirect(res, '/admin/rappels?err=' + encodeURIComponent('Configurez d’abord l’envoi d’e-mails.'));
+      const r = await M.runDailyReminders();
+      const n = r.rdv.sent + r.echeance.sent;
+      const f = r.rdv.failed + r.echeance.failed;
+      return redirect(res, `/admin/rappels?${f ? `err=${encodeURIComponent(`${n} envoyé(s), ${f} en échec (voir l’historique).`)}` : `sent=${n}`}`);
+    }
+    redirect(res, '/admin/rappels?ok=saved');
   }));
 
   r.get('/admin/rappels/apercu', guard((req, res, { url }) => {

@@ -22,11 +22,29 @@ CREATE TABLE IF NOT EXISTS email_log (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_email_log_ref ON email_log(kind, ref_key);
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS email_optout (
   email TEXT PRIMARY KEY,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 `);
+
+// ---------------------------------------------------------------- Réglages de l'envoi automatique
+const DEFAULTS = { auto_rdv: '1', auto_echeance: '1', echeance_days: '30' };
+export function getAuto() {
+  const rows = Object.fromEntries(db.prepare("SELECT key, value FROM settings WHERE key IN ('auto_rdv', 'auto_echeance', 'echeance_days')").all().map((r) => [r.key, r.value]));
+  const v = { ...DEFAULTS, ...rows };
+  return { rdv: v.auto_rdv === '1', echeance: v.auto_echeance === '1', days: Number(v.echeance_days) || 30 };
+}
+export function setAuto({ rdv, echeance, days }) {
+  const up = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+  up.run('auto_rdv', rdv ? '1' : '0');
+  up.run('auto_echeance', echeance ? '1' : '0');
+  up.run('echeance_days', String([15, 21, 30, 45, 60].includes(days) ? days : 30));
+}
 
 const PROVIDER = process.env.BREVO_API_KEY ? 'brevo' : process.env.RESEND_API_KEY ? 'resend' : '';
 const FROM = process.env.MAIL_FROM || '';
@@ -230,17 +248,37 @@ export async function sendConfirmation(b) {
   return sendMail({ bookingId: b.id, kind: 'confirmation', to: b.email, refKey: `conf:${b.id}`, ...t });
 }
 
-/** Tâche quotidienne : rappels des RDV du lendemain non encore prévenus. */
-export async function runDailyReminders() {
+/**
+ * Tâche quotidienne (Vercel Cron) :
+ *  - rappel des RDV du lendemain non encore prévenus ;
+ *  - relance des véhicules dont l'échéance tombe dans les N jours (un seul envoi par échéance).
+ */
+export async function runDailyReminders({ force = false } = {}) {
+  const auto = getAuto();
   const tomorrow = addDays(parisNow().date, 1);
-  let sent = 0;
-  let failed = 0;
-  for (const b of rdvForDate(tomorrow)) {
-    if (b.reminded || !b.email) continue;
-    const r = await sendRdvReminder(b);
-    if (r.ok) sent++; else failed++;
+  const out = { date: tomorrow, rdv: { sent: 0, failed: 0, enabled: auto.rdv || force }, echeance: { sent: 0, failed: 0, enabled: auto.echeance || force, days: auto.days } };
+  if (auto.rdv || force) {
+    for (const b of rdvForDate(tomorrow)) {
+      if (b.reminded || !b.email) continue;
+      const r = await sendRdvReminder(b);
+      if (r.ok) out.rdv.sent++; else out.rdv.failed++;
+    }
   }
-  return { date: tomorrow, sent, failed };
+  if (auto.echeance || force) {
+    for (const b of dueSoon(auto.days)) {
+      if (b.reminded || b.booked || b.optedOut || !b.email) continue;
+      const r = await sendEcheance(b);
+      if (r.ok) out.echeance.sent++; else out.echeance.failed++;
+    }
+  }
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+    .run('last_auto_run', JSON.stringify({ at: new Date().toISOString(), ...out }));
+  return out;
+}
+
+export function lastAutoRun() {
+  const r = db.prepare("SELECT value FROM settings WHERE key = 'last_auto_run'").get();
+  try { return r ? JSON.parse(r.value) : null; } catch { return null; }
 }
 
 export const recentLog = (limit = 30) => db.prepare('SELECT l.*, b.ref FROM email_log l LEFT JOIN bookings b ON b.id = l.booking_id ORDER BY l.id DESC LIMIT ?').all(limit);

@@ -66,6 +66,10 @@
     });
   });
 
+  document.querySelectorAll('[data-confirm-click]').forEach(function (b) {
+    b.addEventListener('click', function (e) { if (!window.confirm(b.getAttribute('data-confirm-click'))) e.preventDefault(); });
+  });
+
   document.querySelectorAll('[data-check-all]').forEach(function (all) {
     var boxes = all.closest('form').querySelectorAll('input[type="checkbox"][name^="sel_"]:not([disabled])');
     all.checked = boxes.length > 0 && Array.prototype.every.call(boxes, function (b) { return b.checked; });

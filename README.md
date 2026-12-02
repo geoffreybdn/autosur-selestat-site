@@ -84,8 +84,9 @@ Le pas-à-pas est affiché dans l'admin (menu « Google Agenda »), qui propose 
 
 ## Rappels par e-mail
 Menu admin « Rappels e-mail » :
+- **Envoi automatique** : interrupteurs « Rappel de RDV » et « Relance d’échéance » (15 à 60 jours avant) + bouton « Lancer l’envoi maintenant ».
 - **Rappels de RDV** : liste des RDV d'une date (par défaut demain), sélection et envoi. Envoi automatique chaque jour à 16 h UTC (17 h en hiver) via Vercel Cron (`/api/cron/rappels`, protégé par `CRON_SECRET`), un seul rappel par RDV. Bouton « Envoyer le rappel » aussi sur chaque fiche RDV.
-- **Échéances** : véhicules dont le dernier contrôle « Effectué » date de presque 2 ans (5 ans pour un véhicule de collection) → relance avec lien de réservation et lien de désinscription.
+- **Échéances** (manuel ou automatique, X jours avant l’échéance) : véhicules dont le dernier contrôle « Effectué » date de presque 2 ans (5 ans pour un véhicule de collection) → relance avec lien de réservation et lien de désinscription.
 - **Historique** des envois ; e-mail de confirmation envoyé automatiquement à chaque réservation en ligne.
 
 Variables : `BREVO_API_KEY` (ou `RESEND_API_KEY`), `MAIL_FROM` (ex. `Idéal CT 68 <rdv@controletechnique-colmar.fr>`, domaine vérifié chez le prestataire), `MAIL_REPLY_TO` (facultatif), `CRON_SECRET`.

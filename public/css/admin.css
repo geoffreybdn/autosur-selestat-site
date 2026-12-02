@@ -359,3 +359,9 @@ code { font-size: .85em; background: #f1efe9; padding: 1px 5px; border-radius: 4
   .mail-actions { width: 100%; }
   .mail-actions .btn { flex: 1; }
 }
+.auto-panel .panel-head h2 { display: flex; align-items: center; gap: 8px; }
+.auto-grid { display: grid; gap: 12px; margin-bottom: 10px; }
+.auto-grid .switch { align-items: flex-start; font-weight: 600; line-height: 1.5; }
+.auto-grid .switch input { flex: none; margin-top: 2px; }
+.input-inline { display: inline-block; width: auto; min-height: 32px; padding: 3px 8px; margin: 0 4px; font-size: .9rem; }
+@media (max-width: 820px) { .input-inline { min-height: 40px; } }
