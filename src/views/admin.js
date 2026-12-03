@@ -57,7 +57,7 @@ export function adminLayout({ title, active, body, session, url, wide = false })
     </div>
   </aside>
   <main class="main${wide ? ' main-wide' : ''}">
-    ${process.env.VERCEL && !remoteEnabled ? `<div class="flash flash-warn" role="note">${icon('alert')} <span>Base de démonstration : les modifications sont effacées au redémarrage du serveur. Branchez la base permanente Turso (variables <code>TURSO_DATABASE_URL</code> et <code>TURSO_AUTH_TOKEN</code> dans Vercel) pour tout conserver.</span></div>` : ''}
+    ${process.env.VERCEL && !remoteEnabled ? `<div class="flash flash-warn" role="note">${icon('alert')} <span>Base de démonstration : les modifications sont effacées au redémarrage du serveur. Ajoutez la base permanente Neon (Vercel → Storage → Neon, qui pose la variable <code>DATABASE_URL</code>) puis redéployez pour tout conserver.</span></div>` : ''}
     ${msg ? `<div class="flash flash-ok" role="status">${icon('check')} ${esc(msg)}</div>` : ''}
     ${err ? `<div class="flash flash-err" role="alert">${icon('alert')} ${esc(err)}</div>` : ''}
     ${body}

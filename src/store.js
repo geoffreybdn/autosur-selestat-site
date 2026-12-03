@@ -1,159 +1,129 @@
-// Persistance durable : base Turso (libSQL, même dialecte que SQLite) utilisée comme source de vérité.
+// Persistance durable : base Postgres Neon (offerte par l'intégration Neon de Vercel) comme source de vérité.
 //
-// Le code de l'application continue d'utiliser une base SQLite locale, synchrone et rapide.
-// Ce module la garde alignée sur Turso :
-//  - au début de chaque requête, il compare le numéro de version distant et recharge la copie locale si besoin ;
-//  - chaque écriture (INSERT / UPDATE / DELETE) est rejouée sur Turso, dans une transaction, avant l'envoi de la réponse.
+// L'application continue d'utiliser une base SQLite locale, synchrone et rapide. Ce module la garde alignée sur Neon :
+//  - des déclencheurs SQLite notent chaque ligne ajoutée, modifiée ou supprimée ;
+//  - avant l'envoi de la réponse, l'état de ces lignes est enregistré sur Neon dans une transaction ;
+//  - au début de chaque requête, un numéro de version permet de recharger la copie locale si une autre
+//    instance du site a écrit entre-temps.
 //
-// Variables d'environnement : TURSO_DATABASE_URL (libsql://…turso.io) et TURSO_AUTH_TOKEN.
-// Sans elles, rien ne change : la base locale seule est utilisée (développement, serveur avec disque).
-import { AsyncLocalStorage } from 'node:async_hooks';
+// Variable d'environnement : DATABASE_URL (postgres://…neon.tech/…), posée automatiquement par l'intégration
+// Neon de Vercel. Sans elle, rien ne change : la base locale seule est utilisée (développement, serveur avec disque).
 
-const URL_ = (process.env.TURSO_DATABASE_URL || '').replace(/^libsql:\/\//, 'https://').replace(/\/$/, '');
-const TOKEN = process.env.TURSO_AUTH_TOKEN || '';
-export const remoteEnabled = !!(URL_ && TOKEN);
+const CONN = process.env.NEON_DATABASE_URL || process.env.DATABASE_URL || process.env.POSTGRES_URL || '';
+export const remoteEnabled = /^postgres(ql)?:\/\//.test(CONN);
+// Même règle que le pilote officiel @neondatabase/serverless : ep-xxx.region.aws.neon.tech → api.region.aws.neon.tech/sql
+const ENDPOINT = process.env.NEON_FETCH_ENDPOINT || (remoteEnabled ? `https://${new URL(CONN).hostname.replace(/^[^.]+\./, 'api.')}/sql` : '');
 
-const als = new AsyncLocalStorage();
-const WRITE_RE = /^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i;
-
-let raw = null; // DatabaseSync local
+let raw = null;
 let localVersion = -1;
 let stale = true;
 let ready = null;
+let schema = null; // { table: { cols: [{name, type}], pk: [...] } }
 
-// ---------------------------------------------------------------- Client HTTP Turso (protocole Hrana v2)
-const toArg = (v) => {
-  if (v === null || v === undefined) return { type: 'null' };
-  if (typeof v === 'bigint') return { type: 'integer', value: v.toString() };
-  if (typeof v === 'number') return Number.isInteger(v) ? { type: 'integer', value: String(v) } : { type: 'float', value: v };
-  if (typeof v === 'boolean') return { type: 'integer', value: v ? '1' : '0' };
-  if (v instanceof Uint8Array) return { type: 'blob', base64: Buffer.from(v).toString('base64') };
-  return { type: 'text', value: String(v) };
-};
-const fromVal = (c) => (c.type === 'null' ? null : c.type === 'integer' ? Number(c.value) : c.type === 'blob' ? Buffer.from(c.base64, 'base64') : c.value);
+// ---------------------------------------------------------------- Client HTTP Neon
+const param = (v) => (v === null || v === undefined ? null : typeof v === 'bigint' ? v.toString() : Buffer.isBuffer(v) ? `\\x${v.toString('hex')}` : String(v));
 
-async function pipeline(stmts) {
-  const res = await fetch(`${URL_}/v2/pipeline`, {
+async function neon(body) {
+  const res = await fetch(ENDPOINT, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      requests: [...stmts.map(({ sql, args = [] }) => ({ type: 'execute', stmt: { sql, args: args.map(toArg) } })), { type: 'close' }],
-    }),
+    headers: { 'Neon-Connection-String': CONN, 'Neon-Raw-Text-Output': 'true', 'Neon-Array-Mode': 'true', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(10000),
   });
-  if (!res.ok) throw new Error(`Turso ${res.status} : ${(await res.text()).slice(0, 200)}`);
-  const data = await res.json();
-  return data.results.slice(0, stmts.length).map((r, i) => {
-    if (r.type !== 'ok') throw new Error(`Turso : ${r.error?.message || 'erreur'} (${stmts[i].sql.slice(0, 60)})`);
-    const x = r.response.result;
-    return {
-      rows: x.rows.map((row) => Object.fromEntries(x.cols.map((c, k) => [c.name, fromVal(row[k])]))),
-      affected: x.affected_row_count,
-    };
-  });
+  if (res.status === 400) throw new Error(`Neon : ${(await res.json().catch(() => ({}))).message || 'requête refusée'}`);
+  if (!res.ok) throw new Error(`Neon ${res.status} : ${(await res.text()).slice(0, 200)}`);
+  return res.json();
 }
+const toRows = (r) => r.rows.map((row) => Object.fromEntries(r.fields.map((f, i) => [f.name, row[i]])));
+const query = async (sql, params = []) => toRows(await neon({ query: sql, params: params.map(param) }));
+/** Plusieurs requêtes dans une seule transaction (annulée entièrement en cas d'erreur). */
+const transaction = async (list) => (await neon({ queries: list.map(([sql, params = []]) => ({ query: sql, params: params.map(param) })) })).results.map(toRows);
 
-// ---------------------------------------------------------------- Enveloppe de la base locale
-/** Remplace db.prepare / db.exec pour journaliser les écritures faites pendant une requête. */
-export function wrap(database) {
-  raw = database;
-  if (!remoteEnabled) return database;
-  return {
-    exec(sql) {
-      const store = als.getStore();
-      const t = sql.trim().toUpperCase();
-      if (store) {
-        if (t.startsWith('BEGIN')) store.marks.push(store.log.length);
-        else if (t.startsWith('ROLLBACK')) store.log.length = store.marks.pop() ?? store.log.length;
-        else if (t.startsWith('COMMIT')) store.marks.pop();
-        else if (WRITE_RE.test(sql)) store.log.push({ sql, args: [] });
-      }
-      return database.exec(sql);
-    },
-    prepare(sql) {
-      const stmt = database.prepare(sql);
-      if (!WRITE_RE.test(sql)) return stmt;
-      return new Proxy(stmt, {
-        get(target, prop) {
-          if (prop === 'run') {
-            return (...args) => {
-              const r = target.run(...args);
-              const store = als.getStore();
-              if (store) store.log.push({ sql, args });
-              return r;
-            };
-          }
-          const v = target[prop];
-          return typeof v === 'function' ? v.bind(target) : v;
-        },
-      });
-    },
-    close: () => database.close(),
-  };
-}
+// ---------------------------------------------------------------- Schéma local et suivi des modifications
+const q = (s) => `"${s.replace(/"/g, '""')}"`;
+const pgType = (t) => (/INT/i.test(t) ? 'BIGINT' : /REAL|FLOA|DOUB|NUMERIC/i.test(t) ? 'DOUBLE PRECISION' : 'TEXT');
 
-// ---------------------------------------------------------------- Schéma et synchronisation
-const localTables = () => raw.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all();
-const localCols = (t) => raw.prepare(`PRAGMA table_info("${t}")`).all().map((c) => c.name);
-const localIndexes = () => raw.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL").all().map((r) => r.sql);
-
-async function remoteVersion() {
-  const [r] = await pipeline([{ sql: "SELECT value FROM _meta WHERE key = 'version'" }]);
-  return Number(r.rows[0]?.value ?? 0);
-}
-
-/** Copie toute la base locale vers Turso (première mise en service). */
-async function pushAll() {
-  const stmts = [{ sql: 'BEGIN' }];
-  for (const { name, sql } of localTables()) {
-    stmts.push({ sql: sql.replace(/^CREATE TABLE\s+/i, 'CREATE TABLE IF NOT EXISTS ') });
-    const cols = localCols(name);
-    for (const row of raw.prepare(`SELECT * FROM "${name}"`).all()) {
-      stmts.push({ sql: `INSERT OR REPLACE INTO "${name}" (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, args: cols.map((c) => row[c]) });
-    }
+function loadSchema() {
+  schema = {};
+  for (const { name } of raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_%' ESCAPE '\\'").all()) {
+    const info = raw.prepare(`PRAGMA table_info(${q(name)})`).all();
+    const pk = info.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
+    schema[name] = { cols: info.map((c) => ({ name: c.name, type: c.type })), pk: pk.length ? pk : ['rowid'] };
   }
-  for (const sql of localIndexes()) stmts.push({ sql: sql.replace(/^CREATE (UNIQUE )?INDEX\s+(IF NOT EXISTS\s+)?/i, (m, u) => `CREATE ${u || ''}INDEX IF NOT EXISTS `) });
-  stmts.push({ sql: 'CREATE TABLE IF NOT EXISTS _meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)' });
-  stmts.push({ sql: "INSERT OR REPLACE INTO _meta (key, value) VALUES ('version', '1')" });
-  stmts.shift(); // BEGIN : géré par batch()
-  await batch(stmts);
+}
+
+/** Déclencheurs qui notent chaque ligne modifiée dans _changes. */
+function installTriggers() {
+  raw.exec('CREATE TABLE IF NOT EXISTS _changes (seq INTEGER PRIMARY KEY, tbl TEXT NOT NULL, pk TEXT NOT NULL)');
+  for (const [t, { pk }] of Object.entries(schema)) {
+    const key = (row) => `json_array(${pk.map((c) => `${row}.${q(c)}`).join(', ')})`;
+    raw.exec(`
+      CREATE TRIGGER IF NOT EXISTS ${q(`_ins_${t}`)} AFTER INSERT ON ${q(t)} BEGIN INSERT INTO _changes (tbl, pk) VALUES ('${t}', ${key('NEW')}); END;
+      CREATE TRIGGER IF NOT EXISTS ${q(`_upd_${t}`)} AFTER UPDATE ON ${q(t)} BEGIN
+        INSERT INTO _changes (tbl, pk) VALUES ('${t}', ${key('OLD')});
+        INSERT INTO _changes (tbl, pk) SELECT '${t}', ${key('NEW')} WHERE ${key('NEW')} != ${key('OLD')};
+      END;
+      CREATE TRIGGER IF NOT EXISTS ${q(`_del_${t}`)} AFTER DELETE ON ${q(t)} BEGIN INSERT INTO _changes (tbl, pk) VALUES ('${t}', ${key('OLD')}); END;`);
+  }
+}
+
+const fromText = (v, type) => (v === null ? null : /INT|REAL|FLOA|DOUB|NUMERIC/i.test(type) ? Number(v) : v);
+
+// ---------------------------------------------------------------- Requêtes Postgres générées
+const createSql = (t, { cols, pk }) =>
+  `CREATE TABLE IF NOT EXISTS ${q(t)} (${cols.map((c) => `${q(c.name)} ${pgType(c.type)}`).join(', ')}, PRIMARY KEY (${pk.map(q).join(', ')}))`;
+const addColSql = (t, c) => `ALTER TABLE ${q(t)} ADD COLUMN IF NOT EXISTS ${q(c.name)} ${pgType(c.type)}`;
+
+function upsertSql(t) {
+  const { cols, pk } = schema[t];
+  const names = cols.map((c) => c.name);
+  const rest = names.filter((n) => !pk.includes(n));
+  return `INSERT INTO ${q(t)} (${names.map(q).join(', ')}) VALUES (${names.map((_, i) => `$${i + 1}`).join(', ')})
+    ON CONFLICT (${pk.map(q).join(', ')}) ${rest.length ? `DO UPDATE SET ${rest.map((n) => `${q(n)} = EXCLUDED.${q(n)}`).join(', ')}` : 'DO NOTHING'}`;
+}
+const deleteSql = (t) => `DELETE FROM ${q(t)} WHERE ${schema[t].pk.map((c, i) => `${q(c)} = $${i + 1}`).join(' AND ')}`;
+
+// ---------------------------------------------------------------- Synchronisation
+async function pushAll() {
+  const list = [['CREATE TABLE IF NOT EXISTS _meta (key TEXT PRIMARY KEY, value BIGINT NOT NULL)']];
+  for (const [t, s] of Object.entries(schema)) {
+    list.push([createSql(t, s)]);
+    const names = s.cols.map((c) => c.name);
+    for (const row of raw.prepare(`SELECT * FROM ${q(t)}`).all()) list.push([upsertSql(t), names.map((n) => row[n])]);
+  }
+  list.push(["INSERT INTO _meta (key, value) VALUES ('version', 1) ON CONFLICT (key) DO UPDATE SET value = 1"]);
+  await transaction(list);
+  raw.exec('DELETE FROM _changes');
   localVersion = 1;
   stale = false;
 }
 
-/** Ajoute sur Turso les tables et colonnes apparues dans le code depuis la mise en service. */
 async function migrateRemote() {
-  const [tabs] = await pipeline([{ sql: "SELECT name FROM sqlite_master WHERE type = 'table'" }]);
-  const remote = new Set(tabs.rows.map((r) => r.name));
-  const stmts = [];
-  for (const { name, sql } of localTables()) {
-    if (!remote.has(name)) { stmts.push({ sql: sql.replace(/^CREATE TABLE\s+/i, 'CREATE TABLE IF NOT EXISTS ') }); continue; }
-    const [info] = await pipeline([{ sql: `PRAGMA table_info("${name}")` }]);
-    const have = new Set(info.rows.map((r) => r.name));
-    for (const c of raw.prepare(`PRAGMA table_info("${name}")`).all()) {
-      if (!have.has(c.name)) stmts.push({ sql: `ALTER TABLE "${name}" ADD COLUMN "${c.name}" ${c.type || 'TEXT'}${c.dflt_value !== null ? ` DEFAULT ${c.dflt_value}` : ''}` });
-    }
+  const list = [];
+  for (const [t, s] of Object.entries(schema)) {
+    list.push([createSql(t, s)]);
+    for (const c of s.cols) list.push([addColSql(t, c)]);
   }
-  for (const sql of localIndexes()) stmts.push({ sql: sql.replace(/^CREATE (UNIQUE )?INDEX\s+(IF NOT EXISTS\s+)?/i, (m, u) => `CREATE ${u || ''}INDEX IF NOT EXISTS `) });
-  if (stmts.length) await pipeline(stmts);
+  await transaction(list);
 }
 
-/** Recharge la copie locale depuis Turso. */
 async function pullAll() {
-  const tables = localTables().map((t) => t.name);
-  const results = await pipeline([...tables.map((t) => ({ sql: `SELECT * FROM "${t}"` })), { sql: "SELECT value FROM _meta WHERE key = 'version'" }]);
+  const tables = Object.keys(schema);
+  const results = await transaction([...tables.map((t) => [`SELECT * FROM ${q(t)}`]), ["SELECT value FROM _meta WHERE key = 'version'"]]);
+  // Section synchrone : aucune autre requête ne s'intercale pendant le remplacement des données locales.
   raw.exec('PRAGMA foreign_keys = OFF');
   raw.exec('BEGIN');
   try {
     tables.forEach((t, i) => {
-      const cols = localCols(t);
-      raw.exec(`DELETE FROM "${t}"`);
-      const rows = results[i].rows;
+      const { cols } = schema[t];
+      raw.exec(`DELETE FROM ${q(t)}`);
+      const rows = results[i];
       if (!rows.length) return;
-      const use = cols.filter((c) => c in rows[0]);
-      const ins = raw.prepare(`INSERT INTO "${t}" (${use.map((c) => `"${c}"`).join(', ')}) VALUES (${use.map(() => '?').join(', ')})`);
-      for (const row of rows) ins.run(...use.map((c) => row[c]));
+      const use = cols.filter((c) => c.name in rows[0]);
+      const ins = raw.prepare(`INSERT INTO ${q(t)} (${use.map((c) => q(c.name)).join(', ')}) VALUES (${use.map(() => '?').join(', ')})`);
+      for (const row of rows) ins.run(...use.map((c) => fromText(row[c.name], c.type)));
     });
+    raw.exec('DELETE FROM _changes');
     raw.exec('COMMIT');
   } catch (e) {
     raw.exec('ROLLBACK');
@@ -161,17 +131,52 @@ async function pullAll() {
   } finally {
     raw.exec('PRAGMA foreign_keys = ON');
   }
-  localVersion = Number(results[tables.length].rows[0]?.value ?? 0);
+  localVersion = Number(results[tables.length][0]?.value ?? 0);
   stale = false;
 }
 
-/** Démarrage : crée la base distante si elle est vide, sinon met son schéma à jour et charge les données. */
+/** Prélève (de façon synchrone) les lignes modifiées et prépare leur envoi vers Neon. */
+function collectChanges() {
+  const changes = raw.prepare('SELECT seq, tbl, pk FROM _changes ORDER BY seq').all();
+  if (!changes.length) return null;
+  raw.prepare('DELETE FROM _changes WHERE seq <= ?').run(changes[changes.length - 1].seq);
+  const seen = new Set();
+  const list = [];
+  for (const { tbl, pk } of changes) {
+    if (!schema[tbl] || seen.has(tbl + pk)) continue;
+    seen.add(tbl + pk);
+    const keys = JSON.parse(pk);
+    const s = schema[tbl];
+    const row = raw.prepare(`SELECT * FROM ${q(tbl)} WHERE ${s.pk.map((c) => `${q(c)} IS ?`).join(' AND ')}`).get(...keys);
+    list.push(row ? [upsertSql(tbl), s.cols.map((c) => row[c.name])] : [deleteSql(tbl), keys]);
+  }
+  return list;
+}
+
+async function flush(list) {
+  const expected = localVersion;
+  const results = await transaction([...list, ["UPDATE _meta SET value = value + 1 WHERE key = 'version' RETURNING value"]]);
+  const v = Number(results[results.length - 1][0]?.value);
+  // Une autre instance a écrit entre-temps : la copie locale sera rechargée à la prochaine requête.
+  if (v === expected + 1) localVersion = v; else stale = true;
+}
+
+// ---------------------------------------------------------------- API du module
+/** Branche le suivi sur la base locale (appelé par db.js). */
+export function wrap(database) {
+  raw = database;
+  return database;
+}
+
+/** Démarrage : crée la base Neon si elle est vide, sinon met son schéma à jour et charge les données. */
 export function init() {
   if (!remoteEnabled) return Promise.resolve();
   ready ??= (async () => {
-    const [m] = await pipeline([{ sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name = '_meta'" }]);
-    if (!m.rows.length) {
-      console.log('Turso : base vide, initialisation avec les données de départ.');
+    loadSchema();
+    installTriggers();
+    const [m] = await transaction([["SELECT to_regclass('public._meta') IS NOT NULL AS ok"]]);
+    if (m[0].ok !== 't' && m[0].ok !== 'true' && m[0].ok !== true) {
+      console.log('Neon : base vide, initialisation avec les données de départ.');
       await pushAll();
     } else {
       await migrateRemote();
@@ -181,71 +186,34 @@ export function init() {
   return ready;
 }
 
-/** Début de requête : recharge la copie locale si une autre instance a écrit entre-temps. */
 async function refresh() {
   await init();
-  if (stale || (await remoteVersion()) !== localVersion) await pullAll();
-}
-
-/** Lot transactionnel : chaque étape ne s'exécute que si la précédente a réussi, sinon ROLLBACK. */
-async function batch(stmts) {
-  const all = [{ sql: 'BEGIN' }, ...stmts, { sql: 'COMMIT' }];
-  const steps = all.map(({ sql, args = [] }, i) => ({
-    stmt: { sql, args: args.map(toArg) },
-    ...(i ? { condition: { type: 'ok', step: i - 1 } } : {}),
-  }));
-  steps.push({ stmt: { sql: 'ROLLBACK' }, condition: { type: 'not', cond: { type: 'ok', step: all.length - 1 } } });
-  const res = await fetch(`${URL_}/v2/pipeline`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ requests: [{ type: 'batch', batch: { steps } }, { type: 'close' }] }),
-    signal: AbortSignal.timeout(10000),
-  });
-  if (!res.ok) throw new Error(`Turso ${res.status} : ${(await res.text()).slice(0, 200)}`);
-  const data = await res.json();
-  const r = data.results[0];
-  if (r.type !== 'ok') throw new Error(`Turso : ${r.error?.message || 'erreur'}`);
-  const { step_results: sr, step_errors: se } = r.response.result;
-  const failed = se.findIndex((e) => e);
-  if (failed >= 0 || !sr[all.length - 1]) throw new Error(`Turso, transaction annulée : ${se[failed]?.message || 'échec'} (${all[failed]?.sql.slice(0, 60)})`);
-  return sr.slice(1, all.length - 1).map((x) => ({ rows: x.rows.map((row) => Object.fromEntries(x.cols.map((c, k) => [c.name, fromVal(row[k])]))), affected: x.affected_row_count }));
-}
-
-/** Fin de requête : rejoue les écritures sur Turso dans une transaction et incrémente la version. */
-async function flush(log) {
-  const expected = localVersion;
-  const results = await batch([
-    ...log,
-    { sql: "UPDATE _meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'version'" },
-    { sql: "SELECT value FROM _meta WHERE key = 'version'" },
-  ]);
-  const v = Number(results[results.length - 1].rows[0]?.value);
-  // Si une autre instance a écrit entre-temps, la copie locale sera rechargée à la prochaine requête.
-  if (v === expected + 1) localVersion = v; else stale = true;
+  if (stale) return pullAll();
+  const [r] = await query("SELECT value FROM _meta WHERE key = 'version'");
+  if (Number(r?.value) !== localVersion) await pullAll();
 }
 
 /**
- * Enveloppe un gestionnaire HTTP : synchronisation avant, envoi des écritures avant la fin de la réponse.
- * La réponse n'est envoyée qu'une fois les écritures enregistrées sur Turso.
+ * Enveloppe un gestionnaire HTTP : synchronisation avant, enregistrement sur Neon avant la fin de la réponse.
+ * La page n'est envoyée qu'une fois les modifications enregistrées.
  */
 export function withStore(handler) {
   if (!remoteEnabled) return handler;
   return async (req, res) => {
-    const store = { log: [], marks: [] };
     if (!req.url.startsWith('/assets/')) {
       try { await refresh(); } catch (e) {
-        console.error('Turso indisponible :', e.message);
+        console.error('Neon indisponible :', e.message);
         res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '5' });
         return res.end('Service momentanément indisponible, merci de réessayer dans quelques secondes.');
       }
     }
     const end = res.end.bind(res);
     res.end = (...args) => {
-      if (!store.log.length) return end(...args);
-      const log = store.log.splice(0);
-      flush(log).catch((e) => { console.error('Turso, écriture perdue :', e.message); stale = true; }).finally(() => end(...args));
+      const list = collectChanges();
+      if (!list) return end(...args);
+      flush(list).catch((e) => { console.error('Neon, enregistrement impossible :', e.message); stale = true; }).finally(() => end(...args));
       return res;
     };
-    return als.run(store, () => handler(req, res));
+    return handler(req, res);
   };
 }

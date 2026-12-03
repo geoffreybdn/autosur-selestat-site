@@ -10,7 +10,7 @@ mkdirSync(DATA_DIR, { recursive: true });
 
 import { wrap, remoteEnabled } from './store.js';
 
-// Avec Turso (base permanente), la copie locale peut vivre dans /tmp : elle est rechargée au démarrage.
+// Avec Neon (base permanente), la copie locale peut vivre dans /tmp : elle est rechargée au démarrage.
 const local = new DatabaseSync(path.join(DATA_DIR, remoteEnabled ? 'ct-cache.sqlite' : 'ct.sqlite'));
 local.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
 export const db = wrap(local);
