@@ -374,3 +374,14 @@ code { font-size: .85em; background: #f1efe9; padding: 1px 5px; border-radius: 4
 .deposit-panel form { margin: 0; }
 @media (max-width: 820px) { .kpis-3 { grid-template-columns: 1fr; } }
 .flash-warn { background: var(--warn-soft); color: #7a4a05; border: 1px solid #f0d9a8; font-weight: 500; align-items: flex-start; } .flash-warn .ic { margin-top: 2px; }
+
+/* Acompte payé : turquoise + pastille € */
+.chip-paid { display: inline-block; margin-left: 4px; padding: 2px 7px; border-radius: 99px; background: #0e7490; color: #fff; font-size: .72rem; font-weight: 700; white-space: nowrap; vertical-align: middle; }
+.ag-bk.is-paid, .ag-mitem.is-paid { background: #c6eef3; border-left: 4px solid #0e7490; }
+.ag-bk.is-paid strong::before { content: '€ '; color: #0e7490; }
+.ag-bk.ag-done.is-paid, .ag-mitem.ag-done.is-paid { background: var(--ok-soft); border-left-color: var(--ok); }
+.table tr.is-paid td:first-child { box-shadow: inset 3px 0 0 #0e7490; }
+.lg-paid { background: #c6eef3; border-left: 3px solid #0e7490; }
+.lg-pending { background: #fff7e6; border-left: 3px dashed #d97706; }
+.ag-mbadges { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.ag-mbadges .chip-paid { margin: 0; }

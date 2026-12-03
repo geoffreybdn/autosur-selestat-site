@@ -85,6 +85,7 @@ function eventBody(b) {
   const lines = [
     `${b.service_name} — ${(b.price_cents / 100).toFixed(2).replace('.', ',')} €`,
     `Statut : ${STATUS[b.status] || b.status}`,
+    b.deposit_status === 'paid' && `Acompte payé en ligne : ${(b.deposit_cents / 100).toFixed(2).replace('.', ',')} € · reste ${((b.price_cents - b.deposit_cents) / 100).toFixed(2).replace('.', ',')} € à encaisser`,
     '',
     `Client : ${b.first_name} ${b.last_name}`.trim(),
     b.phone && `Téléphone : ${b.phone}`,
@@ -97,12 +98,13 @@ function eventBody(b) {
   ].filter((l) => l !== null && l !== undefined && l !== false);
   return {
     id: eventId(b),
-    summary: `${b.status === 'done' ? '✔ ' : b.status === 'no_show' ? '✖ ' : ''}CT ${b.last_name} ${b.first_name}${b.plate ? ` · ${b.plate}` : ''}`.trim(),
+    summary: `${b.status === 'done' ? '✔ ' : b.status === 'no_show' ? '✖ ' : ''}${b.deposit_status === 'paid' ? '€ ' : ''}CT ${b.last_name} ${b.first_name}${b.plate ? ` · ${b.plate}` : ''}`.trim(),
     description: lines.join('\n'),
     location: c.street ? `${site.name}, ${c.street}, ${c.zip} ${c.city}` : undefined,
     start: { dateTime: `${b.date}T${b.start_time}:00`, timeZone: 'Europe/Paris' },
     end: { dateTime: `${b.date}T${b.end_time}:00`, timeZone: 'Europe/Paris' },
-    colorId: b.source === 'admin' && b.status === 'confirmed' ? '3' : COLOR[b.status] || '9',
+    // 7 = paon (turquoise) : acompte payé en ligne
+    colorId: b.status === 'confirmed' && b.deposit_status === 'paid' ? '7' : b.source === 'admin' && b.status === 'confirmed' ? '3' : COLOR[b.status] || '9',
     status: 'confirmed',
     reminders: { useDefault: false, overrides: [] },
     extendedProperties: { private: { ctRef: b.ref, ctId: String(b.id) } },

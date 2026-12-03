@@ -94,6 +94,10 @@ export function loginPage({ error = '', next = '/admin' } = {}) {
 
 const csrfField = (s) => `<input type="hidden" name="csrf" value="${esc(s.csrf)}">`;
 const statusBadge = (st) => `<span class="badge badge-${st}">${STATUS[st] || st}</span>`;
+/** RDV dont l'acompte en ligne est payé : couleur dédiée + pastille « € ». */
+const paid = (b) => b.deposit_status === 'paid';
+const paidCls = (b) => (paid(b) ? ' is-paid' : '');
+const paidChip = (b) => (paid(b) ? `<span class="chip-paid" title="Acompte de ${euros(b.deposit_cents)} payé en ligne">€ ${euros(b.deposit_cents)}</span>` : '');
 const centerSelect = (name, value, { all = false, required = true } = {}) =>
   `<select name="${name}"${required ? ' required' : ''}>${all ? `<option value="">${all === true ? 'Tous les centres' : all}</option>` : ''}${centerList
     .map((c) => `<option value="${c.id}"${value === c.id ? ' selected' : ''}>${esc(c.city)}</option>`).join('')}</select>`;
@@ -122,11 +126,11 @@ export function dashboardPage({ session, url, today, kpis, todayList, week, upco
     <header class="panel-head"><h2>Aujourd’hui</h2><a class="link" href="/admin/agenda">Agenda complet</a></header>
     ${todayList.length ? `<table class="table table-compact table-stack">
       <thead><tr><th>Heure</th><th class="hide-1c">Centre</th><th>Client / véhicule</th><th>Statut</th><th></th></tr></thead>
-      <tbody>${todayList.map((b) => `<tr class="row-${b.status}">
+      <tbody>${todayList.map((b) => `<tr class="row-${b.status}${paidCls(b)}">
         <td class="nowrap td-time"><strong>${b.start_time}</strong></td>
         <td class="hide-1c">${esc(centers[b.center_id].city)}</td>
         <td class="td-main"><a href="/admin/rdv/${b.id}">${esc(b.last_name)} ${esc(b.first_name)}</a><br><small class="muted">${esc(b.plate)} · ${esc(b.service_name)}</small></td>
-        <td class="td-status">${statusBadge(b.status)}</td>
+        <td class="td-status">${statusBadge(b.status)}${paidChip(b)}</td>
         <td class="nowrap td-actions">${b.status !== 'cancelled' ? statusButtons(b, session, '/admin') : ''}</td>
       </tr>`).join('')}</tbody></table>` : '<p class="empty">Aucun rendez-vous aujourd’hui.</p>'}
   </section>
@@ -181,7 +185,7 @@ export function agendaPage({ session, url, centerId, monday, days, lanes, step, 
           return cells;
         }).join('')}
         ${d.closures.map((c) => `<div class="ag-closed" style="grid-row:${c.start_time ? row(c.start_time) : 1} / ${c.start_time ? row(c.end_time) : rows + 1};grid-column:1 / -1"><span>${esc(c.reason || 'Fermé')}</span></div>`).join('')}
-        ${d.bookings.filter((b) => b.status !== 'cancelled').map((b) => `<a class="ag-bk ag-${b.status}${b.source === 'admin' ? ' ag-phone' : ''}" href="/admin/rdv/${b.id}" style="grid-row:${row(b.start_time)} / ${row(b.end_time)};grid-column:${b.lane + 1}">
+        ${d.bookings.filter((b) => b.status !== 'cancelled').map((b) => `<a class="ag-bk ag-${b.status}${b.source === 'admin' ? ' ag-phone' : ''}${paidCls(b)}" title="${paid(b) ? `Acompte ${euros(b.deposit_cents)} payé` : ''}" href="/admin/rdv/${b.id}" style="grid-row:${row(b.start_time)} / ${row(b.end_time)};grid-column:${b.lane + 1}">
           <strong>${b.start_time} ${esc(b.last_name)}</strong><span>${esc(b.service_name)}</span><span class="ag-plate">${esc(b.plate)}</span></a>`).join('')}
       </div>
     </div>`;
@@ -201,7 +205,7 @@ export function agendaPage({ session, url, centerId, monday, days, lanes, step, 
     <input type="date" name="semaine" value="${monday}" class="input-sm" data-autosubmit aria-label="Aller à la date">
   </form>
 </header>
-<p class="legend hide-mobile"><span class="lg lg-confirmed"></span>Confirmé (web) <span class="lg lg-phone"></span>Pris par téléphone <span class="lg lg-done"></span>Effectué <span class="lg lg-no_show"></span>Absent <span class="lg lg-closed"></span>Fermeture · ${lanes} ligne${lanes > 1 ? 's' : ''} de contrôle · cliquez sur un créneau vide pour ajouter un RDV</p>
+<p class="legend hide-mobile"><span class="lg lg-confirmed"></span>Confirmé (web) <span class="lg lg-paid"></span>Acompte payé <span class="lg lg-pending"></span>Acompte en attente <span class="lg lg-phone"></span>Pris par téléphone <span class="lg lg-done"></span>Effectué <span class="lg lg-no_show"></span>Absent <span class="lg lg-closed"></span>Fermeture · ${lanes} ligne${lanes > 1 ? 's' : ''} de contrôle · cliquez sur un créneau vide pour ajouter un RDV</p>
 <div class="agenda" style="--rows:${rows}">
   <div class="ag-times">
     <div class="ag-day-head"></div>
@@ -225,10 +229,10 @@ export function agendaPage({ session, url, centerId, monday, days, lanes, step, 
       <header><h2>${DAY_NAMES[isoWeekday(d.date) - 1]} ${fmtDateNum(d.date).slice(0, 5)}${d.date === todayIso ? ' <span class="badge badge-confirmed">Aujourd’hui</span>' : ''}</h2>
         <small class="muted">${!d.periods.length ? 'Fermé' : closedAll ? `Fermé — ${esc(closedAll.reason || 'fermeture')}` : d.periods.map((p) => `${fmtHour(p.start_time)}–${fmtHour(p.end_time)}`).join(' · ')}</small></header>
       ${d.closures.filter((c) => c.start_time).map((c) => `<p class="ag-mclosed">${icon('ban')} ${fmtHour(c.start_time)}–${fmtHour(c.end_time)} · ${esc(c.reason || 'Indisponible')}</p>`).join('')}
-      ${list.length ? `<ul class="ag-mlist">${list.map((b) => `<li><a class="ag-mitem ag-${b.status}${b.source === 'admin' ? ' ag-phone' : ''}" href="/admin/rdv/${b.id}">
+      ${list.length ? `<ul class="ag-mlist">${list.map((b) => `<li><a class="ag-mitem ag-${b.status}${b.source === 'admin' ? ' ag-phone' : ''}${paidCls(b)}" href="/admin/rdv/${b.id}">
         <span class="ag-mtime">${b.start_time}<small>${b.end_time}</small></span>
         <span class="ag-minfo"><strong>${esc(b.last_name)} ${esc(b.first_name)}</strong><small>${esc(b.service_name)} · <span class="plate">${esc(b.plate) || '—'}</span></small></span>
-        ${statusBadge(b.status)}</a></li>`).join('')}</ul>` : `<p class="empty">${d.periods.length && !closedAll ? 'Aucun rendez-vous.' : ''}</p>`}
+        <span class="ag-mbadges">${statusBadge(b.status)}${paidChip(b)}</span></a></li>`).join('')}</ul>` : `<p class="empty">${d.periods.length && !closedAll ? 'Aucun rendez-vous.' : ''}</p>`}
       ${d.periods.length && !closedAll ? `<a class="btn btn-block ag-madd" href="/admin/rdv/nouveau?centre=${centerId}&date=${d.date}">${icon('plus')} Ajouter un RDV ce jour</a>` : ''}
     </section>`;
   }).join('')}
@@ -258,14 +262,14 @@ export function bookingsListPage({ session, url, rows, total, page, pages, filte
 <section class="panel panel-flush">
   ${rows.length ? `<div class="table-wrap"><table class="table table-stack table-list">
     <thead><tr><th>Date</th><th class="hide-1c">Centre</th><th>Client</th><th>Véhicule</th><th>Prestation</th><th class="num">Prix</th><th>Statut</th><th>Source</th></tr></thead>
-    <tbody>${rows.map((b) => `<tr class="row-${b.status} row-link" data-href="/admin/rdv/${b.id}">
+    <tbody>${rows.map((b) => `<tr class="row-${b.status}${paidCls(b)} row-link" data-href="/admin/rdv/${b.id}">
       <td class="nowrap td-time"><a href="/admin/rdv/${b.id}"><strong>${fmtDateNum(b.date)}</strong> ${b.start_time}</a><br><small class="muted">${esc(b.ref)}</small></td>
       <td class="hide-1c">${esc(centers[b.center_id].city)}</td>
       <td class="td-main">${esc(b.last_name)} ${esc(b.first_name)}<br><small class="muted">${esc(b.phone)}</small></td>
       <td data-label="Véhicule"><span class="plate">${esc(b.plate) || '—'}</span>${b.vehicle ? `<br><small class="muted">${esc(b.vehicle)}</small>` : ''}</td>
       <td data-label="Prestation">${esc(b.service_name)}</td>
       <td class="num" data-label="Prix">${euros(b.price_cents)}</td>
-      <td class="td-status">${statusBadge(b.status)}</td>
+      <td class="td-status">${statusBadge(b.status)}${paidChip(b)}</td>
       <td data-label="Source"><small>${b.source === 'admin' ? 'Téléphone' : 'Web'}</small></td>
     </tr>`).join('')}</tbody></table></div>` : '<p class="empty">Aucun rendez-vous ne correspond à ces critères.</p>'}
 </section>
@@ -283,7 +287,7 @@ export function bookingFormPage({ session, url, b, services, error, isNew }) {
   <div>
     <p class="muted"><a href="/admin/agenda?centre=${esc(b.center_id || centerList[0].id)}${b.date ? `&semaine=${b.date}` : ''}">${icon('chevronL', 'ic ic-sm')} Agenda</a></p>
     <h1>${isNew ? 'Nouveau rendez-vous' : `Rendez-vous ${esc(b.ref)}`}</h1>
-    ${isNew ? '' : `<p class="muted">${b.gcal_error ? `<span class="badge badge-warn" title="${esc(b.gcal_error)}">Google Agenda : échec</span> · ` : b.gcal_synced_at ? '<span class="badge badge-done">Dans Google Agenda</span> · ' : ''}${statusBadge(b.status)} · créé le ${esc(new Date(b.created_at + 'Z').toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }))} · ${b.source === 'admin' ? 'saisi par le centre' : 'réservé en ligne'}</p>`}
+    ${isNew ? '' : `<p class="muted">${b.gcal_error ? `<span class="badge badge-warn" title="${esc(b.gcal_error)}">Google Agenda : échec</span> · ` : b.gcal_synced_at ? '<span class="badge badge-done">Dans Google Agenda</span> · ' : ''}${statusBadge(b.status)}${paidChip(b)} · créé le ${esc(new Date(b.created_at + 'Z').toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }))} · ${b.source === 'admin' ? 'saisi par le centre' : 'réservé en ligne'}</p>`}
   </div>
   ${isNew ? '' : `<a class="btn" href="/rendez-vous/gerer/${esc(b.token)}" target="_blank">${icon('external')} Page client</a>`}
 </header>
@@ -478,7 +482,7 @@ ${result?.error ? `<div class="flash flash-err" role="alert">${icon('alert')} ${
     <button class="btn btn-primary" name="action" value="sync">${icon('calendar')} Synchroniser tous les RDV à venir</button>
   </form>
   ${lastErrors.length ? `<h3 class="form-section">Dernières erreurs</h3><ul class="plain-list">${lastErrors.map((e) => `<li><strong>${esc(e.ref)}</strong> (${esc(fmtDateNum(e.date))} ${esc(e.start_time)}) — ${esc(e.gcal_error)}</li>`).join('')}</ul>` : ''}
-  <p class="small muted">Couleurs dans Google Agenda : bleu = réservé en ligne, violet = pris par téléphone, vert = effectué, orange = absent. Les RDV annulés ou supprimés sont retirés de l’agenda.</p>
+  <p class="small muted">Couleurs dans Google Agenda : turquoise avec « € » = acompte payé, bleu = réservé en ligne, violet = pris par téléphone, vert = effectué, orange = absent. Les RDV annulés ou supprimés sont retirés de l’agenda.</p>
   ` : `
   <p>Pour activer la synchronisation, il faut créer une fois un « compte de service » Google (gratuit) et lui donner accès à l’agenda du centre :</p>
   <ol class="setup-steps">

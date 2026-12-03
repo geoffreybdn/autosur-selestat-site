@@ -1,4 +1,5 @@
 // Remplit la base avec des rendez-vous fictifs sur 3 semaines (démonstration uniquement).
+import '../src/payments.js'; // colonnes d'acompte
 import { db, getService, newRef, newToken } from '../src/db.js';
 import { freeTimes } from '../src/slots.js';
 import { parisNow, addDays, toMin, fromMin } from '../src/time.js';
@@ -50,6 +51,11 @@ for (let k = 0; k < 14; k++) {
     '06 12 34 56 78', `${prenom}.${nom}@exemple.fr`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), plate(), pick(VEHICULES), 'Essence', 'web');
   n++;
 }
+// Une partie des réservations en ligne à venir ont payé l'acompte
+try {
+  db.prepare(`UPDATE bookings SET deposit_cents = 2000, deposit_status = 'paid', paid_at = datetime('now'), stripe_payment_intent = 'pi_demo'
+    WHERE source = 'web' AND status = 'confirmed' AND (id % 5) IN (0, 2, 3)`).run();
+} catch { /* colonnes d'acompte absentes */ }
 // Une fermeture d'exemple
 const ferme = addDays(now.date, 9);
 db.prepare("INSERT INTO closures (center_id, date_from, date_to, start_time, end_time, reason) VALUES ('colmar', ?, ?, '13:30', '18:00', 'Maintenance banc de freinage')").run(ferme, ferme);
