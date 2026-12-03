@@ -60,6 +60,7 @@ export const centers = {
 export const centerList = Object.values(centers);
 
 export const STATUS = {
+  pending: 'Acompte en attente',
   confirmed: 'Confirmé',
   done: 'Effectué',
   no_show: 'Absent',

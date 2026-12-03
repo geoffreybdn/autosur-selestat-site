@@ -5,6 +5,7 @@ import * as P from '../views/pages.js';
 import { computeDay, freeTimes, nextFree, fits } from '../slots.js';
 import { syncBooking, icsFeed, feedKey } from '../gcal.js';
 import { sendConfirmation, getBooking, optoutSig, optOut, runDailyReminders, mailStatus } from '../mail.js';
+import * as Pay from '../payments.js';
 import { parisNow, isDate, isTime, addDays, toMin, fromMin, fmtDateLong, fmtDateShort, fmtHour, parisToUtcMs } from '../time.js';
 
 const LAST_MOD = new Date().toISOString().slice(0, 10);
@@ -27,15 +28,25 @@ export function publicRoutes(r) {
   r.get('/rendez-vous/gerer/:token', (req, res, { params, url }) => {
     const b = bookingByToken(params.token);
     if (!b) return html(res, P.notFoundPage(), 404);
-    html(res, P.confirmationPage(b, { justBooked: url.searchParams.has('nouveau'), cancelled: url.searchParams.has('annule'), canCancel: canCancel(b) }));
+    if (b.status === 'pending') return redirect(res, `/rendez-vous/paiement/${b.token}`);
+    html(res, P.confirmationPage(b, { deposit: Pay.getDepositSettings(), hoursBefore: Pay.hoursBefore(b), justBooked: url.searchParams.has('nouveau'), cancelled: url.searchParams.has('annule'), canCancel: canCancel(b) }));
   });
 
   r.post('/rendez-vous/gerer/:token/annuler', async (req, res, { params }) => {
     const b = bookingByToken(params.token);
     if (!b) return html(res, P.notFoundPage(), 404);
     if (canCancel(b)) {
-      db.prepare("UPDATE bookings SET status = 'cancelled', updated_at = datetime('now'), notes = trim(notes || char(10) || ?) WHERE id = ?")
-        .run(`Annulé en ligne par le client le ${new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}`, b.id);
+      let note = `Annulé en ligne par le client le ${new Date().toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}`;
+      if (b.deposit_status === 'paid') {
+        if (Pay.hoursBefore(b) >= Pay.getDepositSettings().refundHours) {
+          const r = await Pay.refundDeposit(b);
+          note += r.ok ? ' — acompte remboursé' : ` — remboursement à faire manuellement (${r.error})`;
+        } else {
+          db.prepare("UPDATE bookings SET deposit_status = 'kept' WHERE id = ?").run(b.id);
+          note += ' — annulation tardive, acompte conservé';
+        }
+      }
+      db.prepare("UPDATE bookings SET status = 'cancelled', updated_at = datetime('now'), notes = trim(notes || char(10) || ?) WHERE id = ?").run(note, b.id);
       await syncBooking(b.id);
     }
     redirect(res, `/rendez-vous/gerer/${b.token}?annule`);
@@ -104,6 +115,7 @@ export function publicRoutes(r) {
     const v = validateBooking(body);
     if (v.error) return json(res, { error: v.error, field: v.field }, 422);
 
+    Pay.expirePending();
     try {
       const result = tx(() => {
         const free = freeTimes({ centerId: v.centre, serviceId: v.prestation, date: v.date });
@@ -113,17 +125,30 @@ export function publicRoutes(r) {
         const s = getService(v.prestation);
         const token = newToken();
         const ref = newRef(v.centre);
+        const deposit = Pay.depositFor(s.price_cents);
         db.prepare(`INSERT INTO bookings (ref, token, center_id, service_id, date, start_time, end_time, price_cents,
-          first_name, last_name, phone, email, plate, vehicle, fuel, notes, source)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web')`).run(
+          first_name, last_name, phone, email, plate, vehicle, fuel, notes, source, status, deposit_cents, deposit_status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web', ?, ?, ?)`).run(
           ref, token, v.centre, v.prestation, v.date, v.time, fromMin(toMin(v.time) + s.duration_min), s.price_cents,
-          v.first_name, v.last_name, v.phone, v.email, v.plate, v.vehicle, v.fuel, v.notes);
-        return { ref, token };
+          v.first_name, v.last_name, v.phone, v.email, v.plate, v.vehicle, v.fuel, v.notes,
+          deposit ? 'pending' : 'confirmed', deposit, deposit ? 'pending' : '');
+        return { ref, token, deposit };
       });
       if (result.error) return json(res, result, 409);
       const created = db.prepare('SELECT id FROM bookings WHERE token = ?').get(result.token);
+      if (body.no_reminder) optOut(v.email);
+      if (created && result.deposit) {
+        // Acompte obligatoire : le créneau est bloqué 35 min, le RDV n'est confirmé qu'après paiement.
+        try {
+          const session = await Pay.createCheckout(Pay.bookingById(created.id));
+          return json(res, { ok: true, ref: result.ref, url: session.url, payment: true }, 201);
+        } catch (e) {
+          console.error(e);
+          Pay.releasePending(Pay.bookingById(created.id), 'Paiement indisponible');
+          return json(res, { error: 'Le paiement en ligne est momentanément indisponible. Merci de réessayer ou d’appeler le centre.' }, 502);
+        }
+      }
       if (created) {
-        if (body.no_reminder) optOut(v.email);
         await Promise.all([syncBooking(created.id), mailStatus().configured ? sendConfirmation(getBooking(created.id)) : null]);
       }
       json(res, { ok: true, ref: result.ref, url: `/rendez-vous/gerer/${result.token}?nouveau` }, 201);
@@ -131,6 +156,55 @@ export function publicRoutes(r) {
       console.error(e);
       json(res, { error: 'Erreur lors de l’enregistrement. Merci de réessayer.' }, 500);
     }
+  });
+
+  // ---------------- Acompte : retour de Stripe, relance du paiement, webhook ----------------
+  r.get('/rendez-vous/paiement/:token', async (req, res, { params, url }) => {
+    let b = Pay.bookingByToken(params.token);
+    if (!b) return html(res, P.notFoundPage(), 404);
+    const sid = url.searchParams.get('session_id');
+    if (sid && sid === b.stripe_session && b.deposit_status !== 'paid') {
+      try {
+        const s = await Pay.retrieveSession(sid);
+        if (s.payment_status === 'paid' && Pay.markPaid(b, s)) await afterPaid(b.id);
+      } catch (e) { console.error(e.message); }
+      b = Pay.bookingByToken(params.token);
+    }
+    if (b.deposit_status === 'paid' && b.status !== 'cancelled') return redirect(res, `/rendez-vous/gerer/${b.token}?nouveau`);
+    const expired = b.status === 'pending' && Date.parse(b.created_at.replace(' ', 'T') + 'Z') < Date.now() - Pay.HOLD_MINUTES * 60000;
+    if (expired) Pay.releasePending(b, 'Acompte non payé : créneau libéré');
+    html(res, P.paymentPage(Pay.bookingByToken(params.token), { cancelledPayment: url.searchParams.has('annule'), waiting: !!sid }));
+  });
+
+  r.post('/rendez-vous/paiement/:token/relancer', async (req, res, { params }) => {
+    const b = Pay.bookingByToken(params.token);
+    if (!b) return html(res, P.notFoundPage(), 404);
+    const alive = b.status === 'pending' && Date.parse(b.created_at.replace(' ', 'T') + 'Z') > Date.now() - (Pay.HOLD_MINUTES - 2) * 60000;
+    if (!alive) return redirect(res, `/rendez-vous/paiement/${b.token}`);
+    try {
+      const s = await Pay.createCheckout(b);
+      redirect(res, s.url);
+    } catch (e) {
+      console.error(e.message);
+      redirect(res, `/rendez-vous/paiement/${b.token}?annule=1`);
+    }
+  });
+
+  r.post('/api/stripe/webhook', async (req, res) => {
+    const payload = await readBody(req, 256 * 1024);
+    if (!Pay.verifyWebhook(payload, req.headers['stripe-signature'])) return json(res, { error: 'Signature invalide' }, 400);
+    const event = JSON.parse(payload);
+    const s = event.data?.object || {};
+    const id = Number(s.metadata?.booking_id);
+    const b = id ? Pay.bookingById(id) : null;
+    if (b && b.stripe_session === s.id) {
+      if ((event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') && s.payment_status === 'paid') {
+        if (Pay.markPaid(b, s)) await afterPaid(b.id);
+      } else if (event.type === 'checkout.session.expired' || event.type === 'checkout.session.async_payment_failed') {
+        Pay.releasePending(b, 'Paiement de l’acompte expiré ou refusé : créneau libéré');
+      }
+    }
+    json(res, { received: true });
   });
 
   // ---------------- Rappels e-mail : désinscription et tâche planifiée ----------------
@@ -148,6 +222,7 @@ export function publicRoutes(r) {
   // Appelée chaque jour par Vercel Cron (en-tête Authorization: Bearer CRON_SECRET)
   r.get('/api/cron/rappels', async (req, res) => {
     if (!process.env.CRON_SECRET || req.headers.authorization !== `Bearer ${process.env.CRON_SECRET}`) return json(res, { error: 'Non autorisé' }, 401);
+    Pay.expirePending();
     if (!mailStatus().configured) return json(res, { skipped: 'E-mail non configuré' });
     json(res, await runDailyReminders());
   });
@@ -190,6 +265,11 @@ ${urls.map(([u, p, f]) => `  <url><loc>${site.baseUrl}${u}</loc><lastmod>${LAST_
 // ---------------------------------------------------------------- helpers
 function bookingByToken(token) {
   return db.prepare('SELECT b.*, s.name AS service_name FROM bookings b JOIN services s ON s.id = b.service_id WHERE b.token = ?').get(token);
+}
+
+/** Après paiement de l'acompte : ajout à Google Agenda et e-mail de confirmation. */
+async function afterPaid(id) {
+  await Promise.all([syncBooking(id), mailStatus().configured ? sendConfirmation(getBooking(id)) : null]);
 }
 
 function canCancel(b) {

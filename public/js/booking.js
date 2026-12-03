@@ -10,6 +10,7 @@
   var submit = document.getElementById('submit');
   var errBox = document.getElementById('form-error');
   var startedAt = Date.now();
+  var submitLabel = submit.innerHTML;
 
   var state = { centre: DATA.pre.centre, prestation: DATA.pre.prestation, month: null, date: null, time: null, avail: null, bounds: null };
   var MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -47,6 +48,7 @@
     set('date', state.date && frDate(state.date));
     set('time', state.time && hFmt(state.time));
     set('price', s && s.price);
+    if (DATA.deposit) { set('deposit', s && s.deposit); set('rest', s && s.rest); }
     document.getElementById('step-centre').classList.toggle('is-done', !!c);
     document.getElementById('step-service').classList.toggle('is-done', !!s);
     stepDate.classList.toggle('is-done', !!state.time);
@@ -233,17 +235,17 @@
       consent: f.consent.checked, no_reminder: f.no_reminder ? f.no_reminder.checked : false, website: f.website.value,
     };
     submit.disabled = true;
-    submit.textContent = 'Enregistrement…';
+    submit.textContent = DATA.deposit ? 'Redirection vers le paiement…' : 'Enregistrement…';
     fetch('/api/rendez-vous', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, body: j }; }); })
       .then(function (res) {
         if (res.ok && res.body.url) { window.location.href = res.body.url; return; }
-        submit.disabled = false; submit.textContent = 'Confirmer le rendez-vous';
+        submit.disabled = false; submit.innerHTML = submitLabel;
         showError(res.body.error || 'Une erreur est survenue.', res.body.field);
         if (res.body.field === 'time') { state.time = null; updateSummary(); loadMonth(); }
       })
       .catch(function () {
-        submit.disabled = false; submit.textContent = 'Confirmer le rendez-vous';
+        submit.disabled = false; submit.innerHTML = submitLabel;
         showError('Connexion impossible. Vérifiez votre réseau et réessayez.');
       });
   });

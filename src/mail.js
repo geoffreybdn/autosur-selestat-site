@@ -150,6 +150,7 @@ function rdvRows(b) {
     ['Date', esc(fmtDateLong(b.date))],
     ['Heure', `${esc(fmtHour(b.start_time))} <span style="font-weight:normal;color:#687080;">(arrivez 5 min avant)</span>`],
     ['Prestation', `${esc(b.service_name)} — ${euros(b.price_cents)}`],
+    ...(b.deposit_status === 'paid' ? [['Acompte', `${euros(b.deposit_cents)} payé en ligne · reste ${euros(b.price_cents - b.deposit_cents)} au centre`]] : []),
     ['Véhicule', esc([b.plate, b.vehicle].filter(Boolean).join(' · ') || '—')],
     ['Adresse', `${esc(c.street)}, ${esc(c.zip)} ${esc(c.city)}`],
   ];

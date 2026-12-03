@@ -58,7 +58,7 @@ const SECURITY_HEADERS = {
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
     "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; frame-src https://www.google.com https://maps.google.com; connect-src 'self'; frame-ancestors 'none'; " +
-    "base-uri 'self'; form-action 'self'",
+    "base-uri 'self'; form-action 'self' https://checkout.stripe.com",
 };
 
 export function send(res, status, body, headers = {}) {

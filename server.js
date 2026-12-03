@@ -5,6 +5,7 @@ import { Router, html, send, redirect } from './src/http.js';
 import { publicRoutes } from './src/routes/public.js';
 import { adminRoutes } from './src/routes/admin.js';
 import { notFoundPage } from './src/views/pages.js';
+import { withStore, init as initStore } from './src/store.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_DIR = path.resolve(import.meta.dirname, 'public');
@@ -68,5 +69,6 @@ export async function handler(req, res) {
 
 // En local / VPS : serveur HTTP classique. Sur Vercel : api/index.js réutilise `handler`.
 if (!process.env.VERCEL) {
-  http.createServer(handler).listen(PORT, () => console.log(`Contrôle technique — http://localhost:${PORT}  (admin : /admin)`));
+  await initStore();
+  http.createServer(withStore(handler)).listen(PORT, () => console.log(`Contrôle technique — http://localhost:${PORT}  (admin : /admin)`));
 }

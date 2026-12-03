@@ -3,6 +3,7 @@ import { esc } from '../http.js';
 import { icon } from './icons.js';
 import { layout } from './layout.js';
 import { listServices, minPrice } from '../db.js';
+import { depositActive } from '../payments.js';
 import { weekHours, hoursSummary, openingHoursSpec, openNow } from '../slots.js';
 import { euros, fmtDateLong, fmtHour, parisNow, isoWeekday } from '../time.js';
 
@@ -631,6 +632,9 @@ export function legalPage() {
   <p>${centerList.map((c) => `${esc(c.name)} : agrément préfectoral n° ${esc(c.agrement)}`).join('<br>')}</p>
   <h2>Hébergement</h2>
   <p>${esc(l.host)}</p>
+  <h2>Conditions de réservation en ligne</h2>
+  <p>La réservation en ligne peut nécessiter le paiement d’un acompte par carte bancaire (paiement sécurisé par Stripe). Le rendez-vous n’est confirmé qu’après ce paiement ; sans paiement, le créneau est libéré au bout de 35 minutes. L’acompte est déduit du prix du contrôle, réglé au centre.</p>
+  <p>En cas d’annulation en ligne jusqu’à 24 heures avant le rendez-vous (délai indiqué lors de la réservation), l’acompte est intégralement remboursé sur la carte utilisée. En cas d’annulation plus tardive ou d’absence, l’acompte reste acquis au centre. Le déplacement d’un rendez-vous peut être demandé par téléphone.</p>
   <h2>Données personnelles</h2>
   <p>Les informations saisies lors de la prise de rendez-vous (nom, téléphone, e-mail, immatriculation, véhicule) sont utilisées uniquement pour organiser votre contrôle technique et vous contacter à son sujet. Elles ne sont ni vendues ni transmises à des tiers.</p>
   <p>Votre rendez-vous est également inscrit dans l’agenda Google du centre, utilisé par le personnel pour organiser les contrôles. Elles sont conservées 3 ans après votre dernier rendez-vous, puis supprimées. Conformément au RGPD, vous pouvez demander l’accès, la rectification ou la suppression de vos données en écrivant à <a href="mailto:${site.email}">${esc(site.email)}</a>.</p>
@@ -667,17 +671,19 @@ export function bookingPage(query) {
   const services = listServices();
   const preCenter = centerList.length === 1 ? centerList[0].id : centers[query.get('centre')] ? query.get('centre') : '';
   const preService = services.some((s) => s.id === query.get('prestation')) ? query.get('prestation') : '';
+  const dep = depositActive();
   const data = {
     centers: centerList.map((c) => ({ id: c.id, city: c.city, street: c.street, zip: c.zip, phone: c.phone })),
-    services: services.map((s) => ({ id: s.id, name: s.name, price: euros(s.price_cents), duration: s.duration_min })),
+    services: services.map((s) => ({ id: s.id, name: s.name, price: euros(s.price_cents), duration: s.duration_min, deposit: dep ? euros(Math.min(dep.cents, s.price_cents)) : '', rest: dep ? euros(s.price_cents - Math.min(dep.cents, s.price_cents)) : '' })),
     pre: { centre: preCenter, prestation: preService },
+    deposit: !!dep,
     fuels: FUELS,
   };
   const body = `
 <section class="page-hero page-hero-slim page-hero-booking">
   <div class="wrap">
     <h1>Prendre rendez-vous pour un contrôle technique</h1>
-    <p class="lead">${centerList.length > 1 ? 'Quatre' : 'Trois'} étapes, aucune carte bancaire demandée. Vous réglez au centre après le contrôle.</p>
+    <p class="lead">${dep ? `Choisissez votre créneau, puis réglez un acompte de ${euros(dep.cents)} par carte pour le bloquer. Le reste se règle au centre après le contrôle.` : `${centerList.length > 1 ? 'Quatre' : 'Trois'} étapes, aucune carte bancaire demandée. Vous réglez au centre après le contrôle.`}</p>
   </div>
 </section>
 <section class="section section-booking">
@@ -737,9 +743,12 @@ export function bookingPage(query) {
           <div><dt>Date</dt><dd data-sum="date">—</dd></div>
           <div><dt>Heure</dt><dd data-sum="time">—</dd></div>
         </dl>
-        <div class="summary-total"><span>À régler au centre</span><strong data-sum="price">—</strong></div>
-        <button class="btn btn-primary btn-lg btn-block" type="submit" form="booking" id="submit" disabled>Confirmer le rendez-vous</button>
-        <p class="small muted">Annulation gratuite. Une question ? ${centerList.map((c) => `${esc(c.city)} <a href="tel:${c.phoneIntl}">${esc(c.phone)}</a>`).join(' · ')}</p>
+        ${dep ? `<div class="summary-line"><span>Prix du contrôle</span><strong data-sum="price">—</strong></div>
+        <div class="summary-total"><span>Acompte à payer maintenant</span><strong data-sum="deposit">—</strong></div>
+        <p class="summary-rest">Reste à régler au centre : <strong data-sum="rest">—</strong></p>` : '<div class="summary-total"><span>À régler au centre</span><strong data-sum="price">—</strong></div>'}
+        <button class="btn btn-primary btn-lg btn-block" type="submit" form="booking" id="submit" disabled data-label="${dep ? 'Payer l’acompte et réserver' : 'Confirmer le rendez-vous'}">${dep ? `${icon('card')} Payer l’acompte et réserver` : 'Confirmer le rendez-vous'}</button>
+        ${dep ? `<p class="small muted pay-note">${icon('shield')} Paiement sécurisé par Stripe (carte, Apple Pay, Google Pay). Acompte remboursé en cas d’annulation jusqu’à ${dep.refundHours} h avant le rendez-vous.</p>` : ''}
+        <p class="small muted">${dep ? '' : 'Annulation gratuite. '}Une question ? ${centerList.map((c) => `${esc(c.city)} <a href="tel:${c.phoneIntl}">${esc(c.phone)}</a>`).join(' · ')}</p>
       </div>
     </aside>
   </div>
@@ -757,7 +766,9 @@ export function bookingPage(query) {
   });
 }
 
-export function confirmationPage(b, { justBooked = false, cancelled = false, canCancel = false } = {}) {
+export function confirmationPage(b, { justBooked = false, cancelled = false, canCancel = false, deposit = null, hoursBefore = 0 } = {}) {
+  const paid = b.deposit_status === 'paid';
+  const late = paid && deposit && hoursBefore < deposit.refundHours;
   const c = centers[b.center_id];
   const isCancelled = b.status === 'cancelled';
   const body = `
@@ -775,7 +786,8 @@ export function confirmationPage(b, { justBooked = false, cancelled = false, can
         <div><dt>Date</dt><dd>${esc(fmtDateLong(b.date))}</dd></div>
         <div><dt>Heure</dt><dd>${esc(fmtHour(b.start_time))} <span class="muted">(présentez-vous 5 min avant)</span></dd></div>
         <div><dt>Centre</dt><dd>${esc(site.name)} – ${esc(c.city)}<br>${esc(c.street)}, ${esc(c.zip)} ${esc(c.city)}</dd></div>
-        <div><dt>Prestation</dt><dd>${esc(b.service_name)} – <strong>${euros(b.price_cents)}</strong> à régler sur place</dd></div>
+        <div><dt>Prestation</dt><dd>${esc(b.service_name)} – <strong>${euros(b.price_cents)}</strong>${b.deposit_cents && b.deposit_status ? '' : ' à régler sur place'}</dd></div>
+        ${b.deposit_cents && b.deposit_status ? `<div><dt>Acompte</dt><dd>${euros(b.deposit_cents)} — ${{ paid: '<strong class="txt-ok">payé en ligne</strong>', refunded: 'remboursé', kept: 'conservé (annulation tardive)', unpaid: 'non payé', pending: 'en attente' }[b.deposit_status] || ''}${paid && !isCancelled ? `<br>Reste à régler au centre : <strong>${euros(b.price_cents - b.deposit_cents)}</strong>` : ''}</dd></div>` : ''}
         <div><dt>Véhicule</dt><dd>${esc(b.plate)}${b.vehicle ? ` · ${esc(b.vehicle)}` : ''}</dd></div>
         <div><dt>Contact</dt><dd>${esc(b.first_name)} ${esc(b.last_name)} · ${esc(b.phone)}</dd></div>
       </dl>
@@ -790,9 +802,9 @@ export function confirmationPage(b, { justBooked = false, cancelled = false, can
         <ul class="checklist"><li>La carte grise originale</li><li>Le procès-verbal précédent s’il s’agit d’une contre-visite</li></ul>
       </div>
       <p class="small muted">Conservez cette page dans vos favoris : elle vous permet de retrouver ou d’annuler votre rendez-vous.</p>
-      ${canCancel ? `<form method="post" action="/rendez-vous/gerer/${esc(b.token)}/annuler" class="cancel-form" data-confirm="Annuler ce rendez-vous ?">
+      ${canCancel ? `<form method="post" action="/rendez-vous/gerer/${esc(b.token)}/annuler" class="cancel-form" data-confirm="${paid ? (late ? `Annuler ce rendez-vous ? Il reste moins de ${deposit.refundHours} h : l’acompte de ${euros(b.deposit_cents)} ne sera pas remboursé.` : `Annuler ce rendez-vous ? L’acompte de ${euros(b.deposit_cents)} vous sera remboursé sur votre carte sous 5 à 10 jours.`) : 'Annuler ce rendez-vous ?'}">
         <button class="btn btn-danger-ghost" type="submit">Annuler ce rendez-vous</button>
-        <span class="small muted">Pour le déplacer, annulez-le puis reprenez un créneau, ou appelez le <a href="tel:${c.phoneIntl}">${esc(c.phone)}</a>.</span>
+        <span class="small muted">${paid ? (late ? `Annulation à moins de ${deposit.refundHours} h : l’acompte est conservé. ` : `Annulation gratuite jusqu’à ${deposit?.refundHours ?? 24} h avant : acompte remboursé. `) : ''}Pour déplacer le RDV sans perdre l’acompte, appelez le <a href="tel:${c.phoneIntl}">${esc(c.phone)}</a>.</span>
       </form>` : `<p class="small muted">Pour toute modification, appelez le centre au <a href="tel:${c.phoneIntl}">${esc(c.phone)}</a>.</p>`}`}
     </div>
   </div>
@@ -882,4 +894,32 @@ export function unsubscribePage({ email, sig, valid, done }) {
     <p style="margin-top:18px"><a href="/">Retour au site</a></p>
   </div></div></section>`;
   return layout({ title: `Rappels e-mail – ${site.name}`, description: 'Gestion des rappels par e-mail.', path: '/rappels/desabonner', noindex: true, body });
+}
+
+// ---------------------------------------------------------------- Paiement de l'acompte
+export function paymentPage(b, { cancelledPayment = false, waiting = false } = {}) {
+  const c = centers[b.center_id];
+  const pending = b.status === 'pending';
+  const body = `<section class="section"><div class="wrap narrow"><div class="confirm">
+    <div class="confirm-head">
+      <span class="confirm-icon ${pending ? 'confirm-icon-wait' : 'confirm-icon-off'}">${icon(pending ? 'card' : 'ban')}</span>
+      <div><p class="eyebrow">Référence ${esc(b.ref)}</p>
+      <h1>${pending ? (waiting ? 'Paiement en cours de vérification' : cancelledPayment ? 'Paiement non finalisé' : 'Acompte à régler') : 'Créneau libéré'}</h1></div>
+    </div>
+    ${pending ? `
+      <p>${waiting ? 'Votre paiement est en cours de confirmation par la banque. Actualisez cette page dans quelques secondes.' : `Votre créneau du <strong>${esc(fmtDateLong(b.date))} à ${esc(fmtHour(b.start_time))}</strong> est réservé pendant quelques minutes. Réglez l’acompte de <strong>${euros(b.deposit_cents)}</strong> pour le confirmer.`}</p>
+      <dl class="confirm-dl">
+        <div><dt>Prestation</dt><dd>${esc(b.service_name)} – ${euros(b.price_cents)}</dd></div>
+        <div><dt>Acompte</dt><dd><strong>${euros(b.deposit_cents)}</strong> maintenant, puis ${euros(b.price_cents - b.deposit_cents)} au centre</dd></div>
+        <div><dt>Véhicule</dt><dd>${esc(b.plate)}</dd></div>
+      </dl>
+      <div class="confirm-actions">
+        ${waiting ? `<a class="btn btn-primary" href="/rendez-vous/paiement/${esc(b.token)}">Actualiser</a>` : `<form method="post" action="/rendez-vous/paiement/${esc(b.token)}/relancer"><button class="btn btn-primary btn-lg" type="submit">${icon('card')} Payer l’acompte de ${euros(b.deposit_cents)}</button></form>`}
+        <a class="btn btn-ghost" href="/rendez-vous">Choisir un autre créneau</a>
+      </div>
+      <p class="small muted">Sans paiement, le créneau est libéré automatiquement au bout de 35 minutes.</p>`
+    : `<p>L’acompte n’a pas été réglé à temps : le créneau du ${esc(fmtDateLong(b.date))} à ${esc(fmtHour(b.start_time))} a été remis à disposition. Aucun montant n’a été débité.</p>
+      <div class="confirm-actions"><a class="btn btn-primary" href="/rendez-vous">Reprendre un rendez-vous</a><a class="btn btn-ghost" href="tel:${c.phoneIntl}">${icon('phone')} ${esc(c.phone)}</a></div>`}
+  </div></div></section>`;
+  return layout({ title: `Acompte – ${site.name}`, description: 'Paiement de l’acompte de votre rendez-vous.', path: `/rendez-vous/paiement/${b.token}`, noindex: true, body });
 }

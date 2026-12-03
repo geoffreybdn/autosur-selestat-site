@@ -2,6 +2,7 @@ import { site, centers, centerList, STATUS, FUELS } from '../config.js';
 import { esc } from '../http.js';
 import { icon, logoMark } from './icons.js';
 import { ASSET_V } from './layout.js';
+import { remoteEnabled } from '../store.js';
 import { DAY_NAMES, fmtDateLong, fmtDateShort, fmtDateNum, fmtHour, euros, toMin, fromMin, addDays, isoWeekday } from '../time.js';
 
 const NAV = [
@@ -11,6 +12,7 @@ const NAV = [
   ['/admin/horaires', 'Horaires', 'clock'],
   ['/admin/fermetures', 'Fermetures', 'ban'],
   ['/admin/tarifs', 'Tarifs', 'euro'],
+  ['/admin/acompte', 'Acompte en ligne', 'card'],
   ['/admin/rappels', 'Rappels e-mail', 'mail'],
   ['/admin/google-agenda', 'Google Agenda', 'calendar'],
   ['/admin/compte', 'Compte', 'user'],
@@ -22,6 +24,7 @@ const MSG = {
   deleted: 'Élément supprimé.',
   pw: 'Mot de passe modifié.',
   mail: 'Rappel envoyé par e-mail au client.',
+  refund: 'Acompte remboursé au client (5 à 10 jours sur sa carte).',
 };
 
 export function adminLayout({ title, active, body, session, url, wide = false }) {
@@ -54,6 +57,7 @@ export function adminLayout({ title, active, body, session, url, wide = false })
     </div>
   </aside>
   <main class="main${wide ? ' main-wide' : ''}">
+    ${process.env.VERCEL && !remoteEnabled ? `<div class="flash flash-warn" role="note">${icon('alert')} <span>Base de démonstration : les modifications sont effacées au redémarrage du serveur. Branchez la base permanente Turso (variables <code>TURSO_DATABASE_URL</code> et <code>TURSO_AUTH_TOKEN</code> dans Vercel) pour tout conserver.</span></div>` : ''}
     ${msg ? `<div class="flash flash-ok" role="status">${icon('check')} ${esc(msg)}</div>` : ''}
     ${err ? `<div class="flash flash-err" role="alert">${icon('alert')} ${esc(err)}</div>` : ''}
     ${body}
@@ -62,7 +66,7 @@ export function adminLayout({ title, active, body, session, url, wide = false })
 <nav class="tabbar" aria-label="Navigation">
   ${[['/admin', 'Accueil', 'dashboard'], ['/admin/agenda', 'Agenda', 'calendar'], ['/admin/rdv', 'RDV', 'list'], ['/admin/horaires', 'Horaires', 'clock']]
     .map(([u, n, ic]) => `<a href="${u}"${active === u ? ' aria-current="page"' : ''}>${icon(ic)}<span>${n}</span></a>`).join('')}
-  <button type="button" class="tab-more" aria-controls="side" aria-expanded="false"${['/admin/fermetures', '/admin/tarifs', '/admin/rappels', '/admin/google-agenda', '/admin/compte'].includes(active) ? ' aria-current="page"' : ''}>${icon('menu')}<span>Plus</span></button>
+  <button type="button" class="tab-more" aria-controls="side" aria-expanded="false"${['/admin/fermetures', '/admin/tarifs', '/admin/acompte', '/admin/rappels', '/admin/google-agenda', '/admin/compte'].includes(active) ? ' aria-current="page"' : ''}>${icon('menu')}<span>Plus</span></button>
 </nav>
 <div class="side-backdrop" hidden></div>
 <script src="/assets/js/admin.js?v=${ASSET_V}" defer></script>
@@ -314,6 +318,14 @@ ${error ? `<div class="flash flash-err" role="alert">${icon('alert')} ${esc(erro
     <a class="btn" href="/admin/agenda?centre=${esc(b.center_id || centerList[0].id)}">Retour</a>
   </div>
 </form>
+${isNew || !b.deposit_status ? '' : `<section class="panel mail-panel deposit-panel">
+  <div><strong>${icon('card')} Acompte en ligne : ${euros(b.deposit_cents)}</strong>
+    <p class="small muted">${{ pending: 'Paiement en attente (créneau bloqué 35 min).', unpaid: 'Non payé : le créneau a été libéré.', paid: `Payé le ${esc(new Date(String(b.paid_at).replace(' ', 'T') + 'Z').toLocaleString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' }))} · reste ${euros(b.price_cents - b.deposit_cents)} à encaisser au centre.`, refunded: 'Remboursé au client.', kept: 'Conservé (annulation tardive ou absence).' }[b.deposit_status] || ''}${b.stripe_payment_intent ? ` <a href="https://dashboard.stripe.com/payments/${esc(b.stripe_payment_intent)}" target="_blank" rel="noopener">Voir dans Stripe</a>` : ''}</p></div>
+  ${b.deposit_status === 'paid' ? `<div class="mail-actions">
+    <form method="post" action="/admin/rdv/${b.id}/conserver">${csrfField(session)}<button class="btn" type="submit">Marquer conservé</button></form>
+    <form method="post" action="/admin/rdv/${b.id}/rembourser" data-confirm="Rembourser ${euros(b.deposit_cents)} sur la carte du client ?">${csrfField(session)}<button class="btn btn-danger-ghost" type="submit">Rembourser</button></form>
+  </div>` : ''}
+</section>`}
 ${isNew || b.status !== 'confirmed' ? '' : `<form method="post" action="/admin/rdv/${b.id}/rappel" class="panel mail-panel" data-confirm="Envoyer un rappel par e-mail à ${esc(b.email || 'ce client')} ?">
   ${csrfField(session)}
   <div><strong>${icon('mail')} Rappel par e-mail</strong><p class="small muted">${b.email ? `Envoie au client un rappel de ce rendez-vous à ${esc(b.email)}.` : 'Aucune adresse e-mail pour ce client : ajoutez-la ci-dessus pour envoyer un rappel.'}</p></div>
@@ -581,4 +593,41 @@ function autoPanel({ session, status, cron, auto, lastRun }) {
     <button class="btn" type="submit" name="action" value="run"${status.configured ? '' : ' disabled'} data-confirm-click="Lancer maintenant l’envoi automatique (rappels de demain et relances d’échéance) ?">Lancer l’envoi maintenant</button>
   </div>
 </form>`;
+}
+
+// ------------------------------------------------------------------ Acompte en ligne
+export function depositPage({ session, url, settings, stripe, stats }) {
+  const active = settings.enabled && stripe.configured;
+  const body = `
+<header class="page-head"><div><h1>Acompte en ligne</h1><p class="muted">Pour limiter les rendez-vous non honorés, le client paie un acompte par carte pour bloquer son créneau. Il est déduit du prix au centre.</p></div></header>
+<form method="post" class="panel form-panel">
+  ${csrfField(session)}
+  <header class="panel-head"><h2>Réglages</h2>${active ? `<span class="badge badge-done">Actif${stripe.test ? ' (mode test)' : ''}</span>` : settings.enabled ? '<span class="badge badge-warn">En attente de Stripe</span>' : '<span class="badge badge-cancelled">Désactivé</span>'}</header>
+  <label class="switch"><input type="checkbox" name="enabled" value="1"${settings.enabled ? ' checked' : ''}><span>Acompte obligatoire pour réserver en ligne</span></label>
+  <div class="form-grid form-grid-3" style="margin-top:14px">
+    <label class="field"><span>Montant de l’acompte (€)</span><input name="amount" inputmode="decimal" value="${(settings.cents / 100).toFixed(2).replace('.', ',')}" required></label>
+    <label class="field"><span>Remboursé si annulation au moins</span><select name="refund_hours">${[0, 12, 24, 48, 72].map((h) => `<option value="${h}"${settings.refundHours === h ? ' selected' : ''}>${h ? `${h} h avant le RDV` : 'jusqu’à l’heure du RDV'}</option>`).join('')}</select></label>
+  </div>
+  <p class="small muted">Le RDV reste « Acompte en attente » pendant le paiement (créneau bloqué 35 min), puis passe « Confirmé ». Annulation dans le délai : remboursement automatique ; au-delà ou en cas d’absence : acompte conservé. Les RDV saisis dans l’admin (téléphone) ne demandent pas d’acompte.</p>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Enregistrer</button></div>
+</form>
+<section class="panel">
+  <header class="panel-head"><h2>30 derniers jours</h2></header>
+  <div class="kpis kpis-3">
+    <div class="kpi"><span class="kpi-label">Acomptes payés</span><strong class="kpi-value">${stats.paid || 0}</strong><span class="kpi-sub">${euros(stats.paid_cents || 0)} encaissés en ligne</span></div>
+    <div class="kpi"><span class="kpi-label">Conservés</span><strong class="kpi-value">${stats.kept || 0}</strong><span class="kpi-sub">${euros(stats.kept_cents || 0)} (annulations tardives, absences)</span></div>
+    <div class="kpi"><span class="kpi-label">Remboursés / non payés</span><strong class="kpi-value">${stats.refunded || 0} / ${stats.unpaid || 0}</strong><span class="kpi-sub">créneaux libérés automatiquement</span></div>
+  </div>
+</section>
+<section class="panel">
+  <header class="panel-head"><h2>Compte Stripe</h2>${stripe.configured ? `<span class="badge badge-done">Connecté${stripe.test ? ' · test' : ''}</span>` : '<span class="badge badge-cancelled">Non configuré</span>'}</header>
+  ${stripe.configured && stripe.webhook ? '<p>Paiements et webhook configurés. Les virements vers le compte bancaire du centre se gèrent dans le tableau de bord Stripe.</p>' : `
+  <ol class="setup-steps">
+    <li><span class="step-n">1</span><div><strong>Créer le compte Stripe du centre</strong><p>Sur <a href="https://dashboard.stripe.com/register" target="_blank" rel="noopener">stripe.com</a> (SIRET, IBAN). Frais : environ 1,5 % + 0,25 € par paiement par carte européenne.</p></div></li>
+    <li><span class="step-n">2</span><div><strong>Copier la clé secrète</strong><p>Développeurs → Clés API → « Clé secrète » (sk_live_…, ou sk_test_… pour essayer).</p></div></li>
+    <li><span class="step-n">3</span><div><strong>Créer le webhook</strong><p>Développeurs → Webhooks → « Ajouter une destination » : URL <code>${esc(stripe.webhookUrl)}</code>, événements <code>checkout.session.completed</code>, <code>checkout.session.expired</code>, <code>checkout.session.async_payment_succeeded</code>, <code>checkout.session.async_payment_failed</code>. Copier le « secret de signature » (whsec_…).</p></div></li>
+    <li><span class="step-n">4</span><div><strong>Renseigner Vercel</strong><p>Variables <code>STRIPE_SECRET_KEY</code> et <code>STRIPE_WEBHOOK_SECRET</code> (type « Sensitive »), puis redéployer.</p></div></li>
+  </ol>`}
+</section>`;
+  return adminLayout({ title: 'Acompte en ligne', active: '/admin/acompte', body, session, url });
 }

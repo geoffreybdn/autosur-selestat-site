@@ -496,3 +496,13 @@ picture img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .map-actions { padding: 14px 16px 16px; }
   .map-actions .btn { flex: 1 1 100%; }
 }
+
+/* Acompte */
+.summary-line { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; color: var(--ink-2); }
+.summary-rest { margin: -8px 0 16px; font-size: .92rem; color: var(--muted); }
+.pay-note { display: flex; gap: 8px; align-items: flex-start; margin-top: 12px; }
+.pay-note .ic { color: var(--ok); margin-top: 2px; }
+.txt-ok { color: var(--ok); }
+.confirm-icon-wait { background: #d97706; }
+.confirm-icon-off { background: #8a9099; }
+.confirm-actions form { margin: 0; }

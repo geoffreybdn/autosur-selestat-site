@@ -90,3 +90,15 @@ Menu admin « Rappels e-mail » :
 - **Historique** des envois ; e-mail de confirmation envoyé automatiquement à chaque réservation en ligne.
 
 Variables : `BREVO_API_KEY` (ou `RESEND_API_KEY`), `MAIL_FROM` (ex. `Idéal CT 68 <rdv@controletechnique-colmar.fr>`, domaine vérifié chez le prestataire), `MAIL_REPLY_TO` (facultatif), `CRON_SECRET`.
+
+## Base de données permanente (Turso)
+Sur Vercel, le disque est temporaire. Pour conserver tout ce que fait l'administration (RDV, horaires, tarifs, fermetures, réglages, mots de passe), le site utilise **Turso** (libSQL, compatible SQLite, offre gratuite) :
+1. Créer une base sur turso.tech (région Paris `aws-eu-west-3`), ou via l'intégration Turso du Marketplace Vercel.
+2. Ajouter dans Vercel `TURSO_DATABASE_URL` (libsql://…turso.io) et `TURSO_AUTH_TOKEN`, puis redéployer.
+
+Au premier démarrage, la base est créée avec les tarifs, horaires et le compte admin (`ADMIN_PASSWORD`). Ensuite, chaque instance du site garde une copie locale rechargée dès qu'une autre instance écrit, et chaque modification est enregistrée sur Turso dans une transaction avant que la page ne s'affiche (`src/store.js`). Sans ces variables, le site utilise un fichier SQLite local (développement ou serveur avec disque).
+
+## Acompte en ligne (Stripe)
+Menu admin « Acompte en ligne » : activation, montant (20 € par défaut), délai de remboursement (24 h). Le client paie l'acompte sur Stripe Checkout ; le RDV est « Acompte en attente » (créneau bloqué 35 min) puis « Confirmé ». Annulation en ligne dans le délai : remboursement automatique ; au-delà : acompte conservé. Boutons « Rembourser » / « Marquer conservé » sur la fiche RDV.
+
+Variables : `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` ; webhook `https://<domaine>/api/stripe/webhook` avec les événements `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`. Sans clé Stripe, la réservation reste sans acompte.

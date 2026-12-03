@@ -6,6 +6,7 @@ import * as V from '../views/admin.js';
 import { syncBooking, removeEventSafe, gcalStatus, testConnection, syncUpcoming, feedKey } from '../gcal.js';
 import { site } from '../config.js';
 import * as M from '../mail.js';
+import * as Pay from '../payments.js';
 import { validateBooking } from './public.js';
 import { weekHours, fits } from '../slots.js';
 import { parisNow, isDate, isTime, addDays, mondayOf, toMin, fromMin, euros } from '../time.js';
@@ -76,6 +77,7 @@ export function adminRoutes(r) {
 
   // ---------------- Tableau de bord ----------------
   r.get('/admin', guard((req, res, { session, url }) => {
+    Pay.expirePending();
     const { date: today } = parisNow();
     const monday = mondayOf(today);
     const sunday = addDays(monday, 6);
@@ -329,6 +331,31 @@ export function adminRoutes(r) {
     db.prepare('INSERT INTO services (id, name, description, price_cents, duration_min, sort) VALUES (?, ?, ?, ?, ?, ?)')
       .run(id, name, String(form.description || '').trim().slice(0, 240), price, dur, sort);
     redirect(res, '/admin/tarifs?ok=saved');
+  }));
+
+  // ---------------- Acompte en ligne ----------------
+  r.get('/admin/acompte', guard((req, res, { session, url }) => {
+    const stats = db.prepare(`SELECT
+      SUM(deposit_status = 'paid') AS paid, SUM(CASE WHEN deposit_status = 'paid' THEN deposit_cents ELSE 0 END) AS paid_cents,
+      SUM(deposit_status = 'refunded') AS refunded, SUM(deposit_status = 'kept') AS kept, SUM(CASE WHEN deposit_status = 'kept' THEN deposit_cents ELSE 0 END) AS kept_cents,
+      SUM(deposit_status = 'unpaid') AS unpaid FROM bookings WHERE created_at >= datetime('now', '-30 days')`).get();
+    html(res, V.depositPage({ session, url, settings: Pay.getDepositSettings(), stripe: Pay.stripeStatus(), stats }));
+  }));
+  r.post('/admin/acompte', guard((req, res, { form }) => {
+    const cents = Math.round(Number(String(form.amount || '').replace(',', '.')) * 100);
+    if (!cents || cents < 100) return redirect(res, '/admin/acompte?err=' + encodeURIComponent('Montant d’acompte invalide (1 € minimum).'));
+    Pay.setDepositSettings({ enabled: !!form.enabled, cents, refundHours: Number(form.refund_hours) });
+    redirect(res, '/admin/acompte?ok=saved');
+  }));
+  r.post('/admin/rdv/:id/rembourser', guard(async (req, res, { params }) => {
+    const b = Pay.bookingById(Number(params.id));
+    if (!b) return redirect(res, '/admin/rdv');
+    const r2 = await Pay.refundDeposit(b);
+    redirect(res, `/admin/rdv/${b.id}?${r2.ok ? 'ok=refund' : `err=${encodeURIComponent(r2.error)}`}`);
+  }));
+  r.post('/admin/rdv/:id/conserver', guard((req, res, { params }) => {
+    db.prepare("UPDATE bookings SET deposit_status = 'kept', updated_at = datetime('now') WHERE id = ? AND deposit_status = 'paid'").run(Number(params.id));
+    redirect(res, `/admin/rdv/${params.id}?ok=saved`);
   }));
 
   // ---------------- Rappels e-mail ----------------

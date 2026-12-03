@@ -8,8 +8,12 @@ import { centerList } from './config.js';
 const DATA_DIR = process.env.DATA_DIR || (process.env.VERCEL ? '/tmp/ct-data' : path.resolve(import.meta.dirname, '..', 'data'));
 mkdirSync(DATA_DIR, { recursive: true });
 
-export const db = new DatabaseSync(path.join(DATA_DIR, 'ct.sqlite'));
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+import { wrap, remoteEnabled } from './store.js';
+
+// Avec Turso (base permanente), la copie locale peut vivre dans /tmp : elle est rechargée au démarrage.
+const local = new DatabaseSync(path.join(DATA_DIR, remoteEnabled ? 'ct-cache.sqlite' : 'ct.sqlite'));
+local.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 3000;');
+export const db = wrap(local);
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS centers (
@@ -135,7 +139,7 @@ if (!db.prepare('SELECT COUNT(*) AS n FROM admins').get().n) {
   const user = process.env.ADMIN_USER || 'admin';
   const pw = process.env.ADMIN_PASSWORD || crypto.randomBytes(12).toString('base64url');
   db.prepare('INSERT INTO admins (username, pass_hash) VALUES (?, ?)').run(user, hashPassword(pw));
-  console.log(`\n  Compte admin créé  →  identifiant : ${user}   mot de passe : ${process.env.ADMIN_PASSWORD ? '(ADMIN_PASSWORD)' : pw}\n  Changez-le depuis /admin/compte.\n`);
+  if (!remoteEnabled) console.log(`\n  Compte admin créé  →  identifiant : ${user}   mot de passe : ${process.env.ADMIN_PASSWORD ? '(ADMIN_PASSWORD)' : pw}\n  Changez-le depuis /admin/compte.\n`);
 }
 
 // ---------- Accès aux données ----------
@@ -147,8 +151,10 @@ export const scheduleFor = (centerId) =>
   db.prepare('SELECT * FROM schedule WHERE center_id = ? ORDER BY weekday, start_time').all(centerId);
 export const closuresOn = (centerId, date) =>
   db.prepare('SELECT * FROM closures WHERE (center_id IS NULL OR center_id = ?) AND date_from <= ? AND date_to >= ?').all(centerId, date, date);
+// Un RDV « en attente d'acompte » bloque le créneau pendant 35 min, puis le libère s'il n'est pas payé.
 export const bookingsOn = (centerId, date, excludeId = 0) =>
-  db.prepare("SELECT * FROM bookings WHERE center_id = ? AND date = ? AND status != 'cancelled' AND id != ? ORDER BY start_time").all(centerId, date, excludeId);
+  db.prepare(`SELECT * FROM bookings WHERE center_id = ? AND date = ? AND status != 'cancelled' AND id != ?
+    AND NOT (status = 'pending' AND created_at < datetime('now', '-35 minutes')) ORDER BY start_time`).all(centerId, date, excludeId);
 
 export function minPrice() {
   return db.prepare("SELECT MIN(price_cents) AS p FROM services WHERE active = 1 AND id != 'contre-visite'").get().p || 0;

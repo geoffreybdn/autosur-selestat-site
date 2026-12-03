@@ -120,7 +120,7 @@ const mark = (id, error) =>
 export async function syncBooking(id) {
   if (!gcalStatus().configured) return { skipped: true };
   const b = loadBooking(id);
-  if (!b) return { skipped: true };
+  if (!b || b.status === 'pending') return { skipped: true }; // ajouté à l'agenda une fois l'acompte payé
   try {
     if (b.status === 'cancelled') {
       await removeEvent(b);
