@@ -48,7 +48,7 @@ function loadSchema() {
   for (const { name } of raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_%' ESCAPE '\\'").all()) {
     const info = raw.prepare(`PRAGMA table_info(${q(name)})`).all();
     const pk = info.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
-    schema[name] = { cols: info.map((c) => ({ name: c.name, type: c.type })), pk: pk.length ? pk : ['rowid'] };
+    schema[name] = { cols: info.map((c) => ({ name: c.name, type: c.type, notnull: !!c.notnull, dflt: c.dflt_value })), pk: pk.length ? pk : ['rowid'] };
   }
 }
 
@@ -68,11 +68,18 @@ function installTriggers() {
 }
 
 const fromText = (v, type) => (v === null ? null : /INT|REAL|FLOA|DOUB|NUMERIC/i.test(type) ? Number(v) : v);
+/** Valeur par défaut SQLite utilisable telle quelle en Postgres (littéral texte ou nombre), sinon null. */
+const literal = (d) => (d === null || d === undefined ? null : /^'([^']|'')*'$/.test(d) || /^-?\d+(\.\d+)?$/.test(d) ? d : null);
+const localDefault = (c) => {
+  const l = literal(c.dflt);
+  if (l === null) return c.notnull ? (/INT|REAL/i.test(c.type) ? 0 : '') : null;
+  return l.startsWith("'") ? l.slice(1, -1).replace(/''/g, "'") : Number(l);
+};
 
 // ---------------------------------------------------------------- Requêtes Postgres générées
 const createSql = (t, { cols, pk }) =>
-  `CREATE TABLE IF NOT EXISTS ${q(t)} (${cols.map((c) => `${q(c.name)} ${pgType(c.type)}`).join(', ')}, PRIMARY KEY (${pk.map(q).join(', ')}))`;
-const addColSql = (t, c) => `ALTER TABLE ${q(t)} ADD COLUMN IF NOT EXISTS ${q(c.name)} ${pgType(c.type)}`;
+  `CREATE TABLE IF NOT EXISTS ${q(t)} (${cols.map((c) => `${q(c.name)} ${pgType(c.type)}${literal(c.dflt) !== null ? ` DEFAULT ${literal(c.dflt)}` : ''}`).join(', ')}, PRIMARY KEY (${pk.map(q).join(', ')}))`;
+const addColSql = (t, c) => `ALTER TABLE ${q(t)} ADD COLUMN IF NOT EXISTS ${q(c.name)} ${pgType(c.type)}${literal(c.dflt) !== null ? ` DEFAULT ${literal(c.dflt)}` : ''}`;
 
 function upsertSql(t) {
   const { cols, pk } = schema[t];
@@ -121,7 +128,7 @@ async function pullAll() {
       if (!rows.length) return;
       const use = cols.filter((c) => c.name in rows[0]);
       const ins = raw.prepare(`INSERT INTO ${q(t)} (${use.map((c) => q(c.name)).join(', ')}) VALUES (${use.map(() => '?').join(', ')})`);
-      for (const row of rows) ins.run(...use.map((c) => fromText(row[c.name], c.type)));
+      for (const row of rows) ins.run(...use.map((c) => (row[c.name] === null && c.notnull ? localDefault(c) : fromText(row[c.name], c.type))));
     });
     raw.exec('DELETE FROM _changes');
     raw.exec('COMMIT');

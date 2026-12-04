@@ -145,8 +145,9 @@ if (!db.prepare('SELECT COUNT(*) AS n FROM admins').get().n) {
 // ---------- Accès aux données ----------
 export const getCenterRow = (id) => db.prepare('SELECT * FROM centers WHERE id = ?').get(id);
 export const getService = (id) => db.prepare('SELECT * FROM services WHERE id = ?').get(id);
-export const listServices = (all = false) =>
-  db.prepare(`SELECT * FROM services ${all ? '' : 'WHERE active = 1'} ORDER BY sort, price_cents`).all();
+/** Prestations : all = toutes (admin) ; sinon actives et visibles pour le public ('public') ou les pros ('pro'). */
+export const listServices = (all = false, scope = 'public') =>
+  db.prepare(`SELECT * FROM services ${all ? '' : `WHERE active = 1 AND visibility IN (${scope === 'pro' ? "'public', 'pro'" : "'public'"})`} ORDER BY sort, price_cents`).all();
 export const scheduleFor = (centerId) =>
   db.prepare('SELECT * FROM schedule WHERE center_id = ? ORDER BY weekday, start_time').all(centerId);
 export const closuresOn = (centerId, date) =>
@@ -157,7 +158,7 @@ export const bookingsOn = (centerId, date, excludeId = 0) =>
     AND NOT (status = 'pending' AND created_at < datetime('now', '-35 minutes')) ORDER BY start_time`).all(centerId, date, excludeId);
 
 export function minPrice() {
-  return db.prepare("SELECT MIN(price_cents) AS p FROM services WHERE active = 1 AND id != 'contre-visite'").get().p || 0;
+  return db.prepare("SELECT MIN(price_cents) AS p FROM services WHERE active = 1 AND visibility = 'public' AND id != 'contre-visite'").get().p || 0;
 }
 
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

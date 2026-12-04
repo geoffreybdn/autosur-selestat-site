@@ -1,6 +1,7 @@
 // Remplit la base avec des rendez-vous fictifs sur 3 semaines (démonstration uniquement).
 import '../src/payments.js'; // colonnes d'acompte
-import { db, getService, newRef, newToken } from '../src/db.js';
+import * as C from '../src/clients.js';
+import { db, getService, newRef, newToken, hashPassword } from '../src/db.js';
 import { freeTimes } from '../src/slots.js';
 import { parisNow, addDays, toMin, fromMin } from '../src/time.js';
 import { centerList } from '../src/config.js';
@@ -56,6 +57,24 @@ try {
   db.prepare(`UPDATE bookings SET deposit_cents = 2000, deposit_status = 'paid', paid_at = datetime('now'), stripe_payment_intent = 'pi_demo'
     WHERE source = 'web' AND status = 'confirmed' AND (id % 5) IN (0, 2, 3)`).run();
 } catch { /* colonnes d'acompte absentes */ }
+// Fiches clients, un garage partenaire avec accès à l'espace pro, quelques prestations du catalogue
+C.linkOrphans(5000);
+db.prepare("INSERT OR IGNORE INTO services (id, name, description, price_cents, duration_min, sort, category, color, visibility) VALUES ('renault', 'Contrôle obligatoire Renault', 'Tarif partenaire concession', 5000, 30, 20, 'Contrôle technique périodique', '#f2d64b', 'pro')").run();
+db.prepare("INSERT OR IGNORE INTO services (id, name, description, price_cents, duration_min, sort, category, color, visibility) VALUES ('promo', 'Contrôle réglementaire promo', 'Offre flyer', 5900, 30, 21, 'Offres et promotions', '#f2d64b', 'admin')").run();
+db.prepare("INSERT OR IGNORE INTO services (id, name, description, price_cents, duration_min, sort, category, color, visibility) VALUES ('pollution', 'Contrôle pollution', 'Contrôle complémentaire', 3000, 15, 22, 'Contrôle pollution', '#7dd3fc', 'public')").run();
+db.prepare("INSERT INTO clients (type, company, last_name, first_name, email, phone, pro_access, pass_hash) VALUES ('pro', 'Garage Renault Colmar', 'Atelier', 'Service', 'atelier@garage-demo.fr', '03 89 00 11 22', 1, ?)").run(hashPassword('demo-pro-2026'));
+const proId = Number(db.prepare('SELECT last_insert_rowid() AS id').get().id);
+for (let k = 0; k < 6; k++) {
+  const date = addDays(now.date, k + 1);
+  const times = freeTimes({ centerId: 'colmar', serviceId: 'renault', date, now, enforceWindow: false });
+  if (!times.length) continue;
+  const t = times[Math.floor(times.length / 2)];
+  ins.run(newRef('colmar'), newToken(), 'colmar', 'renault', date, t, fromMin(toMin(t) + 30), 5000, 'confirmed', 'Service', 'Atelier', '03 89 00 11 22', 'atelier@garage-demo.fr', plate(), pick(['Renault Clio', 'Renault Captur', 'Renault Megane', 'Dacia Duster']), 'Diesel', 'pro');
+  db.prepare('UPDATE bookings SET client_id = ? WHERE id = last_insert_rowid()').run(proId);
+  n++;
+}
+db.prepare("UPDATE bookings SET status = 'arrived' WHERE date = ? AND status = 'confirmed' AND id % 3 = 0").run(now.date);
+db.prepare("UPDATE bookings SET payment_status = 'paid' WHERE status = 'done' AND id % 2 = 0").run();
 // Une fermeture d'exemple
 const ferme = addDays(now.date, 9);
 db.prepare("INSERT INTO closures (center_id, date_from, date_to, start_time, end_time, reason) VALUES ('colmar', ?, ?, '13:30', '18:00', 'Maintenance banc de freinage')").run(ferme, ferme);

@@ -5,7 +5,7 @@ import { layout } from './layout.js';
 import { listServices, minPrice } from '../db.js';
 import { depositActive } from '../payments.js';
 import { weekHours, hoursSummary, openingHoursSpec, openNow } from '../slots.js';
-import { euros, fmtDateLong, fmtHour, parisNow, isoWeekday } from '../time.js';
+import { euros, fmtDateLong, fmtDateNum, fmtHour, parisNow, isoWeekday } from '../time.js';
 
 // ---------------------------------------------------------------- helpers
 const PHOTO_SIZES = { facade: [768, 576], ligne: [1600, 608], echappement: [720, 900], chassis: [540, 810], collection: [768, 560], mercedes: [768, 432] };
@@ -667,23 +667,28 @@ export function notFoundPage() {
 }
 
 // ---------------------------------------------------------------- Prise de RDV
-export function bookingPage(query) {
-  const services = listServices();
+export function bookingPage(query, { pro = null } = {}) {
+  const services = listServices(false, pro ? 'pro' : 'public');
   const preCenter = centerList.length === 1 ? centerList[0].id : centers[query.get('centre')] ? query.get('centre') : '';
   const preService = services.some((s) => s.id === query.get('prestation')) ? query.get('prestation') : '';
-  const dep = depositActive();
+  const depCfg = pro ? null : depositActive();
+  // Acompte affiché d'office seulement s'il est demandé à chaque RDV ; sinon le serveur décide (au-delà de N RDV à venir).
+  const dep = depCfg && depCfg.mode === 'always' ? depCfg : null;
+  const depNote = depCfg && depCfg.mode === 'over_limit'
+    ? `Un acompte de ${euros(depCfg.cents)} par carte est demandé à partir du ${depCfg.limit + 1}<sup>e</sup> rendez-vous à venir.` : '';
   const data = {
     centers: centerList.map((c) => ({ id: c.id, city: c.city, street: c.street, zip: c.zip, phone: c.phone })),
     services: services.map((s) => ({ id: s.id, name: s.name, price: euros(s.price_cents), duration: s.duration_min, deposit: dep ? euros(Math.min(dep.cents, s.price_cents)) : '', rest: dep ? euros(s.price_cents - Math.min(dep.cents, s.price_cents)) : '' })),
     pre: { centre: preCenter, prestation: preService },
     deposit: !!dep,
+    pro: !!pro,
     fuels: FUELS,
   };
   const body = `
 <section class="page-hero page-hero-slim page-hero-booking">
   <div class="wrap">
     <h1>Prendre rendez-vous pour un contrôle technique</h1>
-    <p class="lead">${dep ? `Choisissez votre créneau, puis réglez un acompte de ${euros(dep.cents)} par carte pour le bloquer. Le reste se règle au centre après le contrôle.` : `${centerList.length > 1 ? 'Quatre' : 'Trois'} étapes, aucune carte bancaire demandée. Vous réglez au centre après le contrôle.`}</p>
+    <p class="lead">${pro ? `Espace professionnel ${esc(pro.company || pro.last_name)} : réservez autant de créneaux que nécessaire, sans acompte. <a href="/pro">Mes rendez-vous</a>` : dep ? `Choisissez votre créneau, puis réglez un acompte de ${euros(dep.cents)} par carte pour le bloquer. Le reste se règle au centre après le contrôle.` : `${centerList.length > 1 ? 'Quatre' : 'Trois'} étapes, aucune carte bancaire demandée. Vous réglez au centre après le contrôle.`}</p>
   </div>
 </section>
 <section class="section section-booking">
@@ -716,19 +721,20 @@ export function bookingPage(query) {
       </fieldset>
 
       <fieldset class="bstep" id="step-info" disabled>
-        <legend><span class="bstep-n">${centerList.length > 1 ? 4 : 3}</span> Vos coordonnées</legend>
+        <legend><span class="bstep-n">${centerList.length > 1 ? 4 : 3}</span> ${pro ? 'Véhicule et contact' : 'Vos coordonnées'}</legend>
         <div class="form-grid">
-          <label class="field"><span>Prénom</span><input name="first_name" autocomplete="given-name" required maxlength="60"></label>
-          <label class="field"><span>Nom</span><input name="last_name" autocomplete="family-name" required maxlength="60"></label>
-          <label class="field"><span>Téléphone mobile</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="06 12 34 56 78"></label>
-          <label class="field"><span>E-mail</span><input name="email" type="email" autocomplete="email" required maxlength="120"></label>
-          <label class="field"><span>Immatriculation</span><input name="plate" required maxlength="12" placeholder="AB-123-CD" autocapitalize="characters" class="input-plate"></label>
+          <label class="field"><span>Prénom</span><input name="first_name" autocomplete="given-name" required maxlength="60" value="${esc(pro?.first_name || '')}"></label>
+          <label class="field"><span>Nom</span><input name="last_name" autocomplete="family-name" required maxlength="60" value="${esc(pro?.last_name || pro?.company || '')}"></label>
+          <label class="field"><span>Téléphone mobile</span><input name="phone" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="06 12 34 56 78" value="${esc(pro?.phone || '')}"></label>
+          <label class="field"><span>E-mail</span><input name="email" type="email" autocomplete="email" required maxlength="120" value="${esc(pro?.email || '')}"></label>
+          <label class="field"><span>Immatriculation</span><input name="plate" required maxlength="12" placeholder="AB-123-CD" autocapitalize="characters" class="input-plate" value="${esc(query.get('plaque') || '')}"></label>
           <label class="field"><span>Énergie</span><select name="fuel"><option value="">—</option>${FUELS.map((f) => `<option>${f}</option>`).join('')}</select></label>
           <label class="field field-full"><span>Marque et modèle <em>(facultatif)</em></span><input name="vehicle" maxlength="80" placeholder="Peugeot 308, Renault Kangoo…"></label>
           <label class="field field-full"><span>Remarque <em>(facultatif)</em></span><textarea name="notes" rows="2" maxlength="500" placeholder="Contre-visite d’un contrôle fait ailleurs, véhicule surbaissé…"></textarea></label>
+          ${pro ? '<label class="field field-full"><span>Bon de commande <em>(facultatif)</em></span><input name="po_number" maxlength="40" placeholder="N° de bon de commande, n° de dossier…"></label>' : ''}
           <label class="hp" aria-hidden="true">Site web <input name="website" tabindex="-1" autocomplete="off"></label>
-          <label class="check field-full"><input type="checkbox" name="no_reminder"> <span>Je ne souhaite pas recevoir le rappel par e-mail avant l’échéance de mon prochain contrôle technique.</span></label>
-          <label class="check field-full"><input type="checkbox" name="consent" required> <span>J’accepte que mes coordonnées soient utilisées pour gérer ce rendez-vous (<a href="/mentions-legales" target="_blank">confidentialité</a>).</span></label>
+          ${pro ? '<input type="checkbox" name="consent" checked hidden>' : `<label class="check field-full"><input type="checkbox" name="no_reminder"> <span>Je ne souhaite pas recevoir le rappel par e-mail avant l’échéance de mon prochain contrôle technique.</span></label>
+          <label class="check field-full"><input type="checkbox" name="consent" required> <span>J’accepte que mes coordonnées soient utilisées pour gérer ce rendez-vous (<a href="/mentions-legales" target="_blank">confidentialité</a>).</span></label>`}
         </div>
       </fieldset>
       <p class="form-error" id="form-error" role="alert" hidden></p>
@@ -747,6 +753,7 @@ export function bookingPage(query) {
         <div class="summary-total"><span>Acompte à payer maintenant</span><strong data-sum="deposit">—</strong></div>
         <p class="summary-rest">Reste à régler au centre : <strong data-sum="rest">—</strong></p>` : '<div class="summary-total"><span>À régler au centre</span><strong data-sum="price">—</strong></div>'}
         <button class="btn btn-primary btn-lg btn-block" type="submit" form="booking" id="submit" disabled data-label="${dep ? 'Payer l’acompte et réserver' : 'Confirmer le rendez-vous'}">${dep ? `${icon('card')} Payer l’acompte et réserver` : 'Confirmer le rendez-vous'}</button>
+        ${depNote ? `<p class="small muted pay-note">${icon('card')} <span>${depNote}</span></p>` : ''}
         ${dep ? `<p class="small muted pay-note">${icon('shield')} Paiement sécurisé par Stripe (carte, Apple Pay, Google Pay). Acompte remboursé en cas d’annulation jusqu’à ${dep.refundHours} h avant le rendez-vous.</p>` : ''}
         <p class="small muted">${dep ? '' : 'Annulation gratuite. '}Une question ? ${centerList.map((c) => `${esc(c.city)} <a href="tel:${c.phoneIntl}">${esc(c.phone)}</a>`).join(' · ')}</p>
       </div>
@@ -757,10 +764,11 @@ export function bookingPage(query) {
 <script type="application/json" id="booking-data">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>
 <script src="/assets/js/booking.js" defer></script>`;
   return layout({
-    title: 'Prendre rendez-vous – Contrôle technique Colmar | Idéal CT 68',
+    title: pro ? `Espace pro – Nouveau rendez-vous | ${site.name}` : 'Prendre rendez-vous – Contrôle technique Colmar | Idéal CT 68',
     description: 'Réservez votre contrôle technique en ligne à Colmar : choix du créneau en temps réel, confirmation immédiate, paiement au centre.',
-    path: '/rendez-vous',
-    crumbs: [['/rendez-vous', 'Prendre rendez-vous']],
+    path: pro ? '/pro/rendez-vous' : '/rendez-vous',
+    crumbs: pro ? [['/pro', 'Espace pro'], ['/pro/rendez-vous', 'Nouveau rendez-vous']] : [['/rendez-vous', 'Prendre rendez-vous']],
+    noindex: !!pro,
     body,
     bodyClass: 'page-booking',
   });
@@ -922,4 +930,50 @@ export function paymentPage(b, { cancelledPayment = false, waiting = false } = {
       <div class="confirm-actions"><a class="btn btn-primary" href="/rendez-vous">Reprendre un rendez-vous</a><a class="btn btn-ghost" href="tel:${c.phoneIntl}">${icon('phone')} ${esc(c.phone)}</a></div>`}
   </div></div></section>`;
   return layout({ title: `Acompte – ${site.name}`, description: 'Paiement de l’acompte de votre rendez-vous.', path: `/rendez-vous/paiement/${b.token}`, noindex: true, body });
+}
+
+// ---------------------------------------------------------------- Espace professionnel
+export function proLoginPage({ error = '' } = {}) {
+  const body = `<section class="section"><div class="wrap narrow"><div class="confirm pro-login">
+    <p class="eyebrow">Garages, concessions, flottes</p>
+    <h1>Espace professionnel</h1>
+    <p>Réservez vos contrôles en ligne sans limite et sans acompte, et retrouvez l’historique de vos véhicules.</p>
+    ${error ? `<p class="form-error">${esc(error)}</p>` : ''}
+    <form method="post" action="/pro/connexion" class="form-grid">
+      <label class="field field-full"><span>E-mail</span><input name="email" type="email" autocomplete="username" required></label>
+      <label class="field field-full"><span>Mot de passe</span><input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn btn-primary btn-lg field-full" type="submit">Se connecter</button>
+    </form>
+    <p class="small muted" style="margin-top:16px">Pas encore d’accès ? Demandez-le au centre : <a href="tel:${centerList[0].phoneIntl}">${esc(centerList[0].phone)}</a> ou <a href="mailto:${site.email}">${esc(site.email)}</a>.</p>
+  </div></div></section>`;
+  return layout({ title: `Espace professionnel – ${site.name}`, description: 'Accès réservé aux clients professionnels.', path: '/pro/connexion', noindex: true, body });
+}
+
+export function proDashboardPage({ client, csrf, upcoming, history, vehicles, msg = '' }) {
+  const stat = { confirmed: 'Confirmé', arrived: 'Arrivé', done: 'Effectué', no_show: 'Absent', cancelled: 'Annulé', pending: 'En attente' };
+  const body = `<section class="page-hero page-hero-slim"><div class="wrap pro-head">
+    <div><p class="eyebrow">Espace professionnel</p><h1>${esc(client.company || `${client.last_name} ${client.first_name}`)}</h1>
+    <p class="lead">${upcoming.length} rendez-vous à venir · ${vehicles.length} véhicule${vehicles.length > 1 ? 's' : ''} suivi${vehicles.length > 1 ? 's' : ''}</p></div>
+    <div class="hero-actions"><a class="btn btn-primary btn-lg" href="/pro/rendez-vous">${icon('calendar')} Nouveau rendez-vous</a>
+    <form method="post" action="/pro/deconnexion"><input type="hidden" name="csrf" value="${esc(csrf)}"><button class="btn btn-ghost btn-lg" type="submit">${icon('logout')} Déconnexion</button></form></div>
+  </div></section>
+  ${msg ? `<div class="wrap"><p class="next-slot">${esc(msg)}</p></div>` : ''}
+  <section class="section"><div class="wrap">
+    <h2>Rendez-vous à venir</h2>
+    ${upcoming.length ? `<div class="pro-list">${upcoming.map((b) => `<article class="pro-card">
+      <div><strong>${esc(fmtDateLong(b.date))} à ${esc(fmtHour(b.start_time))}</strong><br><span class="muted">${esc(b.service_name)} · ${euros(b.price_cents)}${b.po_number ? ` · BC ${esc(b.po_number)}` : ''}</span></div>
+      <div><span class="plate-pub">${esc(b.plate)}</span> ${esc(b.vehicle)}</div>
+      <div class="pro-actions"><span class="tag-st">${stat[b.status] || b.status}</span>
+      ${b.status === 'confirmed' ? `<form method="post" action="/pro/rdv/${b.id}/annuler" data-confirm="Annuler ce rendez-vous ?"><input type="hidden" name="csrf" value="${esc(csrf)}"><button class="btn btn-danger-ghost" type="submit">Annuler</button></form>` : ''}</div>
+    </article>`).join('')}</div>` : '<p class="muted">Aucun rendez-vous à venir.</p>'}
+    <h2 style="margin-top:48px">Vos véhicules</h2>
+    ${vehicles.length ? `<table class="prices"><thead><tr><th>Véhicule</th><th class="hide-sm">Passages</th><th>Dernier contrôle</th><th>Prochaine échéance</th><th></th></tr></thead><tbody>${vehicles.map((v) => `<tr>
+      <th scope="row"><span class="plate-pub">${esc(v.plate)}</span> <span class="p-desc">${esc(v.vehicle)}</span></th>
+      <td class="hide-sm">${v.visits}</td><td>${v.lastDone ? fmtDateNum(v.lastDone) : '—'}</td><td>${v.due ? `<strong>${fmtDateNum(v.due)}</strong>` : '—'}</td>
+      <td class="num"><a class="btn btn-ghost" href="/pro/rendez-vous?plaque=${encodeURIComponent(v.plate)}">Réserver</a></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Vos véhicules apparaîtront ici après votre premier rendez-vous.</p>'}
+    <h2 style="margin-top:48px">Historique</h2>
+    ${history.length ? `<table class="prices"><thead><tr><th>Date</th><th>Véhicule</th><th class="hide-sm">Prestation</th><th class="num">Prix</th></tr></thead><tbody>${history.map((b) => `<tr>
+      <th scope="row">${fmtDateNum(b.date)} <span class="p-desc">${esc(stat[b.status] || b.status)}</span></th><td><span class="plate-pub">${esc(b.plate)}</span></td><td class="hide-sm">${esc(b.service_name)}</td><td class="num">${euros(b.price_cents)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Aucun passage pour le moment.</p>'}
+  </div></section>`;
+  return layout({ title: `Espace pro – ${site.name}`, description: 'Espace professionnel.', path: '/pro', noindex: true, body });
 }

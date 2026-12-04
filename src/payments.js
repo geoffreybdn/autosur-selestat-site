@@ -19,14 +19,21 @@ export const HOLD_MINUTES = 35;
 const KEY = process.env.STRIPE_SECRET_KEY || '';
 const WH = process.env.STRIPE_WEBHOOK_SECRET || '';
 
-const DEFAULTS = { deposit_enabled: '1', deposit_cents: '2000', refund_hours: '24' };
+// Règle pour les particuliers : 'always' = acompte à chaque RDV, 'over_limit' = seulement au-delà de N RDV à venir.
+// Les professionnels (et les clients exemptés) ne paient jamais d'acompte.
+const DEFAULTS = { deposit_enabled: '1', deposit_cents: '2000', refund_hours: '24', deposit_mode: 'over_limit', deposit_limit: '3' };
 export function getDepositSettings() {
-  const rows = Object.fromEntries(db.prepare("SELECT key, value FROM settings WHERE key IN ('deposit_enabled', 'deposit_cents', 'refund_hours')").all().map((r) => [r.key, r.value]));
+  const rows = Object.fromEntries(db.prepare("SELECT key, value FROM settings WHERE key IN ('deposit_enabled', 'deposit_cents', 'refund_hours', 'deposit_mode', 'deposit_limit')").all().map((r) => [r.key, r.value]));
   const v = { ...DEFAULTS, ...rows };
-  return { enabled: v.deposit_enabled === '1', cents: Number(v.deposit_cents) || 2000, refundHours: Number(v.refund_hours) || 24 };
+  return {
+    enabled: v.deposit_enabled === '1', cents: Number(v.deposit_cents) || 2000, refundHours: Number(v.refund_hours) || 24,
+    mode: v.deposit_mode === 'always' ? 'always' : 'over_limit', limit: Math.max(1, Number(v.deposit_limit) || 3),
+  };
 }
-export function setDepositSettings({ enabled, cents, refundHours }) {
+export function setDepositSettings({ enabled, cents, refundHours, mode, limit }) {
   const up = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+  up.run('deposit_mode', mode === 'always' ? 'always' : 'over_limit');
+  up.run('deposit_limit', String(Math.max(1, Math.min(20, Number(limit) || 3))));
   up.run('deposit_enabled', enabled ? '1' : '0');
   up.run('deposit_cents', String(Math.max(100, Math.min(20000, Math.round(cents)))));
   up.run('refund_hours', String([0, 12, 24, 48, 72].includes(refundHours) ? refundHours : 24));
@@ -40,10 +47,15 @@ export function depositActive() {
   return s.enabled && !!KEY ? s : null;
 }
 
-/** Montant de l'acompte pour une prestation (jamais plus que le prix). */
-export const depositFor = (priceCents) => {
+/**
+ * Montant de l'acompte pour une réservation en ligne (jamais plus que le prix).
+ * ctx : { pro, exempt, activeCount } — activeCount = RDV à venir déjà pris par la personne.
+ */
+export const depositFor = (priceCents, ctx = {}) => {
   const s = depositActive();
-  return s ? Math.min(s.cents, priceCents) : 0;
+  if (!s || ctx.pro || ctx.exempt) return 0;
+  if (s.mode === 'over_limit' && (ctx.activeCount ?? 0) < s.limit) return 0;
+  return Math.min(s.cents, priceCents);
 };
 
 // ---------------------------------------------------------------- API Stripe (sans dépendance)

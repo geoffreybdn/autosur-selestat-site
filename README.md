@@ -102,3 +102,10 @@ Au premier démarrage, les tables sont créées sur Neon avec les tarifs, horair
 Menu admin « Acompte en ligne » : activation, montant (20 € par défaut), délai de remboursement (24 h). Le client paie l'acompte sur Stripe Checkout ; le RDV est « Acompte en attente » (créneau bloqué 35 min) puis « Confirmé ». Annulation en ligne dans le délai : remboursement automatique ; au-delà : acompte conservé. Boutons « Rembourser » / « Marquer conservé » sur la fiche RDV.
 
 Variables : `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` ; webhook `https://<domaine>/api/stripe/webhook` avec les événements `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`. Sans clé Stripe, la réservation reste sans acompte.
+
+## Clients, historique et espace pro
+- **Fiches clients** créées automatiquement à chaque RDV (rattachement par e-mail ou téléphone). Menu « Clients » : recherche, type Particulier / Professionnel, notes, exemption d'acompte, historique et véhicules (avec prochaine échéance).
+- **Formulaire RDV de l'admin** : recherche instantanée (nom, prénom, téléphone, e-mail, immatriculation) → remplit la fiche, propose les véhicules du client, onglet « Historique client ». Champs ligne destinée, heure de fin, code promo, bon de commande, statut de paiement, présence (Pas venu / En attente / Parking / Venu).
+- **Prestations** : catégorie, couleur et visibilité (site / pros / admin uniquement) pour les tarifs négociés et les offres.
+- **Espace pro** (`/pro`) : accès créé depuis la fiche d'un client professionnel (mot de passe provisoire affiché une fois). Réservation illimitée, sans acompte, prestations « pros », bon de commande, liste et annulation des RDV, véhicules et historique.
+- **Acompte des particuliers** : à chaque RDV, ou seulement au-delà de N RDV à venir (3 par défaut), réglage dans « Acompte en ligne ».

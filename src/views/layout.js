@@ -119,6 +119,7 @@ function footer() {
         <li><a href="/controle-technique-kaysersberg-vignoble-rouffach-wintzenheim">Près de Wintzenheim, Kaysersberg, Rouffach</a></li>
         <li><a href="/controle-technique-orbey-sainte-croix-en-plaine-eguisheim-munster">Près de Munster, Orbey, Eguisheim</a></li>
         <li><a href="/mentions-legales">Mentions légales et confidentialité</a></li>
+        <li><a href="/pro">Espace professionnel</a></li>
       </ul>
     </div>
   </div>

@@ -6,6 +6,8 @@ import { computeDay, freeTimes, nextFree, fits } from '../slots.js';
 import { syncBooking, icsFeed, feedKey } from '../gcal.js';
 import { sendConfirmation, getBooking, optoutSig, optOut, runDailyReminders, mailStatus } from '../mail.js';
 import * as Pay from '../payments.js';
+import * as C from '../clients.js';
+import { parseCookies } from '../http.js';
 import { parisNow, isDate, isTime, addDays, toMin, fromMin, fmtDateLong, fmtDateShort, fmtHour, parisToUtcMs } from '../time.js';
 
 const LAST_MOD = new Date().toISOString().slice(0, 10);
@@ -105,15 +107,20 @@ export function publicRoutes(r) {
   r.post('/api/rendez-vous', async (req, res) => {
     const origin = req.headers.origin;
     if (origin && new URL(origin).host !== req.headers.host) return json(res, { error: 'Origine refusée' }, 403);
-    if (rateLimited('book:' + clientIp(req), 8, 15 * 60 * 1000)) {
+    const proReq = C.proSession(parseCookies(req.headers.cookie).ct_pro);
+    if (rateLimited((proReq ? 'bookpro:' : 'book:') + clientIp(req), proReq ? 80 : 8, 15 * 60 * 1000)) {
       return json(res, { error: 'Trop de tentatives. Merci de réessayer dans quelques minutes ou d’appeler le centre.' }, 429);
     }
     let body;
     try { body = JSON.parse(await readBody(req, 16 * 1024)); } catch { return json(res, { error: 'Requête invalide' }, 400); }
     if (body.website) return json(res, { error: 'Requête invalide' }, 400); // pot de miel anti-robots
 
-    const v = validateBooking(body);
+    // Espace pro : session « ct_pro » → pas d'acompte, pas de limite, prestations pro, bon de commande
+    const pro = proReq;
+    if (pro) { body.consent = true; }
+    const v = validateBooking(body, { scope: pro ? 'pro' : 'public' });
     if (v.error) return json(res, { error: v.error, field: v.field }, 422);
+    const po = pro ? String(body.po_number || '').trim().slice(0, 40) : '';
 
     Pay.expirePending();
     try {
@@ -125,13 +132,17 @@ export function publicRoutes(r) {
         const s = getService(v.prestation);
         const token = newToken();
         const ref = newRef(v.centre);
-        const deposit = Pay.depositFor(s.price_cents);
+        const client = pro ? pro.client : C.findOrCreateClient(v);
+        const deposit = Pay.depositFor(s.price_cents, {
+          pro: client?.type === 'pro', exempt: !!client?.deposit_exempt,
+          activeCount: C.activeFutureCount({ clientId: client?.id || 0, email: v.email, phone: v.phone }),
+        });
         db.prepare(`INSERT INTO bookings (ref, token, center_id, service_id, date, start_time, end_time, price_cents,
-          first_name, last_name, phone, email, plate, vehicle, fuel, notes, source, status, deposit_cents, deposit_status)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'web', ?, ?, ?)`).run(
+          first_name, last_name, phone, email, plate, vehicle, fuel, notes, source, status, deposit_cents, deposit_status, client_id, po_number)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
           ref, token, v.centre, v.prestation, v.date, v.time, fromMin(toMin(v.time) + s.duration_min), s.price_cents,
-          v.first_name, v.last_name, v.phone, v.email, v.plate, v.vehicle, v.fuel, v.notes,
-          deposit ? 'pending' : 'confirmed', deposit, deposit ? 'pending' : '');
+          v.first_name, v.last_name, v.phone, v.email, v.plate, v.vehicle, v.fuel, v.notes, pro ? 'pro' : 'web',
+          deposit ? 'pending' : 'confirmed', deposit, deposit ? 'pending' : '', client?.id ?? null, po);
         return { ref, token, deposit };
       });
       if (result.error) return json(res, result, 409);
@@ -156,6 +167,48 @@ export function publicRoutes(r) {
       console.error(e);
       json(res, { error: 'Erreur lors de l’enregistrement. Merci de réessayer.' }, 500);
     }
+  });
+
+  // ---------------- Espace professionnel ----------------
+  const SECURE = process.env.NODE_ENV === 'production';
+  const proCookie = (v, maxAge) => `ct_pro=${v}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${SECURE ? '; Secure' : ''}`;
+  const proOf = (req) => C.proSession(parseCookies(req.headers.cookie).ct_pro);
+
+  r.get('/pro/connexion', (req, res) => (proOf(req) ? redirect(res, '/pro') : html(res, P.proLoginPage())));
+  r.post('/pro/connexion', async (req, res) => {
+    const f = Object.fromEntries(new URLSearchParams(await readBody(req)));
+    if (rateLimited('pro:' + clientIp(req), 8, 15 * 60 * 1000)) return html(res, P.proLoginPage({ error: 'Trop de tentatives, réessayez dans 15 minutes.' }), 429);
+    const s = C.proLogin(f.email, f.password);
+    if (!s) return html(res, P.proLoginPage({ error: 'E-mail ou mot de passe incorrect.' }), 401);
+    redirect(res, '/pro', 303, { 'Set-Cookie': proCookie(s.token, s.maxAge) });
+  });
+  r.post('/pro/deconnexion', async (req, res) => {
+    const token = parseCookies(req.headers.cookie).ct_pro;
+    if (token) C.proLogout(token);
+    redirect(res, '/pro/connexion', 303, { 'Set-Cookie': proCookie('', 0) });
+  });
+  r.get('/pro', (req, res, { url }) => {
+    const s = proOf(req);
+    if (!s) return redirect(res, '/pro/connexion');
+    html(res, P.proDashboardPage({ client: s.client, csrf: s.csrf, upcoming: C.upcomingOf(s.client.id), history: C.historyOf(s.client.id, 100).filter((b) => b.date < parisNow().date || b.status === 'done'),
+      vehicles: C.vehiclesOf(s.client.id), msg: url.searchParams.has('annule') ? 'Rendez-vous annulé.' : '' }));
+  });
+  r.get('/pro/rendez-vous', (req, res, { url }) => {
+    const s = proOf(req);
+    if (!s) return redirect(res, '/pro/connexion');
+    html(res, P.bookingPage(url.searchParams, { pro: s.client }));
+  });
+  r.post('/pro/rdv/:id/annuler', async (req, res, { params }) => {
+    const s = proOf(req);
+    if (!s) return redirect(res, '/pro/connexion');
+    const f = Object.fromEntries(new URLSearchParams(await readBody(req)));
+    if (f.csrf !== s.csrf) return send(res, 403, 'Jeton invalide', { 'Content-Type': 'text/plain; charset=utf-8' });
+    const b = db.prepare('SELECT * FROM bookings WHERE id = ? AND client_id = ?').get(Number(params.id), s.client.id);
+    if (b && b.status === 'confirmed') {
+      db.prepare("UPDATE bookings SET status = 'cancelled', updated_at = datetime('now'), notes = trim(notes || char(10) || 'Annulé depuis l’espace pro') WHERE id = ?").run(b.id);
+      await syncBooking(b.id);
+    }
+    redirect(res, '/pro?annule');
   });
 
   // ---------------- Acompte : retour de Stripe, relance du paiement, webhook ----------------
@@ -239,7 +292,7 @@ export function publicRoutes(r) {
 
   // ---------------- SEO ----------------
   r.get('/robots.txt', (req, res) => send(res, 200, site.noindex ? 'User-agent: *\nDisallow: /\n' :
-    `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /rendez-vous/gerer/\n\nSitemap: ${site.baseUrl}/sitemap.xml\n`,
+    `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /rendez-vous/gerer/\nDisallow: /pro\n\nSitemap: ${site.baseUrl}/sitemap.xml\n`,
     { 'Content-Type': 'text/plain; charset=utf-8' }));
 
   r.get('/sitemap.xml', (req, res) => {
@@ -287,7 +340,7 @@ function humanDay(d) {
 
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
-export function validateBooking(b, { admin = false } = {}) {
+export function validateBooking(b, { admin = false, scope = 'public' } = {}) {
   const v = {
     centre: String(b.centre || ''),
     prestation: String(b.prestation || ''),
@@ -304,7 +357,7 @@ export function validateBooking(b, { admin = false } = {}) {
   };
   if (!centers[v.centre]) return { error: 'Choisissez un centre.', field: 'centre' };
   const s = getService(v.prestation);
-  if (!s || (!s.active && !admin)) return { error: 'Choisissez un type de véhicule.', field: 'prestation' };
+  if (!s || (!admin && (!s.active || (s.visibility === 'admin') || (s.visibility === 'pro' && scope !== 'pro')))) return { error: 'Choisissez un type de véhicule.', field: 'prestation' };
   if (!isDate(v.date)) return { error: 'Choisissez une date.', field: 'date' };
   if (!isTime(v.time)) return { error: 'Choisissez une heure.', field: 'time' };
   if (!v.first_name && !admin) return { error: 'Indiquez votre prénom.', field: 'first_name' };

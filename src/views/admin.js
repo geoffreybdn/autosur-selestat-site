@@ -3,12 +3,14 @@ import { esc } from '../http.js';
 import { icon, logoMark } from './icons.js';
 import { ASSET_V } from './layout.js';
 import { remoteEnabled } from '../store.js';
+import { CLIENT_TYPES, VISIBILITY, CATEGORIES } from '../clients.js';
 import { DAY_NAMES, fmtDateLong, fmtDateShort, fmtDateNum, fmtHour, euros, toMin, fromMin, addDays, isoWeekday } from '../time.js';
 
 const NAV = [
   ['/admin', 'Tableau de bord', 'dashboard'],
   ['/admin/agenda', 'Agenda', 'calendar'],
   ['/admin/rdv', 'Rendez-vous', 'list'],
+  ['/admin/clients', 'Clients', 'user'],
   ['/admin/horaires', 'Horaires', 'clock'],
   ['/admin/fermetures', 'Fermetures', 'ban'],
   ['/admin/tarifs', 'Tarifs', 'euro'],
@@ -66,7 +68,7 @@ export function adminLayout({ title, active, body, session, url, wide = false })
 <nav class="tabbar" aria-label="Navigation">
   ${[['/admin', 'Accueil', 'dashboard'], ['/admin/agenda', 'Agenda', 'calendar'], ['/admin/rdv', 'RDV', 'list'], ['/admin/horaires', 'Horaires', 'clock']]
     .map(([u, n, ic]) => `<a href="${u}"${active === u ? ' aria-current="page"' : ''}>${icon(ic)}<span>${n}</span></a>`).join('')}
-  <button type="button" class="tab-more" aria-controls="side" aria-expanded="false"${['/admin/fermetures', '/admin/tarifs', '/admin/acompte', '/admin/rappels', '/admin/google-agenda', '/admin/compte'].includes(active) ? ' aria-current="page"' : ''}>${icon('menu')}<span>Plus</span></button>
+  <button type="button" class="tab-more" aria-controls="side" aria-expanded="false"${['/admin/clients', '/admin/fermetures', '/admin/tarifs', '/admin/acompte', '/admin/rappels', '/admin/google-agenda', '/admin/compte'].includes(active) ? ' aria-current="page"' : ''}>${icon('menu')}<span>Plus</span></button>
 </nav>
 <div class="side-backdrop" hidden></div>
 <script src="/assets/js/admin.js?v=${ASSET_V}" defer></script>
@@ -93,6 +95,17 @@ export function loginPage({ error = '', next = '/admin' } = {}) {
 }
 
 const csrfField = (s) => `<input type="hidden" name="csrf" value="${esc(s.csrf)}">`;
+const SOURCE = { admin: 'saisi par le centre', web: 'réservé en ligne', pro: 'réservé depuis l’espace pro' };
+const clientBadge = (c) => `${c.type === 'pro' ? '<span class="badge badge-pro">PRO</span> ' : ''}<a href="/admin/clients/${c.id}">${esc(c.company || `${c.last_name} ${c.first_name}`)}</a> · ${c.count} RDV, ${c.done} effectué${c.done > 1 ? 's' : ''}${c.noshow ? `, <strong class="txt-err">${c.noshow} absence${c.noshow > 1 ? 's' : ''}</strong>` : ''}${c.last ? ` · dernier passage le ${fmtDateNum(c.last)}` : ''}`;
+const HSTAT = { confirmed: 'Confirmé', arrived: 'Parking', done: 'Effectué', no_show: 'Absent', cancelled: 'Annulé', pending: 'Acompte en attente' };
+export function historyHtml(c) {
+  const v = c.vehicles || [];
+  const h = c.history || [];
+  return `${v.length ? `<h3 class="form-section">Véhicules</h3><ul class="veh-list">${v.map((x) => `<li><span class="plate">${esc(x.plate)}</span> ${esc(x.vehicle || '')} <small class="muted">${x.visits} passage${x.visits > 1 ? 's' : ''}${x.due ? ` · prochain CT avant le <strong>${fmtDateNum(x.due)}</strong>` : ''}</small></li>`).join('')}</ul>` : ''}
+  <h3 class="form-section">Rendez-vous</h3>
+  ${h.length ? `<table class="table table-compact histo-table"><tbody>${h.map((r) => `<tr><td class="nowrap"><a href="/admin/rdv/${r.id}">${fmtDateNum(r.date)} ${r.start_time}</a></td><td><span class="plate">${esc(r.plate || '—')}</span><br><small class="muted">${esc(r.service_name)}</small></td><td class="num">${euros(r.price_cents)}${r.payment_status === 'paid' ? ' <span class="chip-paid">payé</span>' : r.deposit_status === 'paid' ? ` <span class="chip-paid">€ ${euros(r.deposit_cents)}</span>` : ''}</td><td><span class="badge badge-${r.status}">${HSTAT[r.status] || r.status}</span></td></tr>`).join('')}</tbody></table>` : '<p class="empty">Aucun rendez-vous.</p>'}`;
+}
+export const clientBadgeHtml = (c) => clientBadge(c);
 const statusBadge = (st) => `<span class="badge badge-${st}">${STATUS[st] || st}</span>`;
 /** RDV dont l'acompte en ligne est payé : couleur dédiée + pastille « € ». */
 const paid = (b) => b.deposit_status === 'paid';
@@ -103,7 +116,7 @@ const centerSelect = (name, value, { all = false, required = true } = {}) =>
     .map((c) => `<option value="${c.id}"${value === c.id ? ' selected' : ''}>${esc(c.city)}</option>`).join('')}</select>`;
 
 function statusButtons(b, s, back) {
-  const opts = [['done', 'Effectué'], ['no_show', 'Absent'], ['confirmed', 'Confirmé']].filter(([k]) => k !== b.status);
+  const opts = [['arrived', 'Parking'], ['done', 'Venu'], ['no_show', 'Pas venu'], ['confirmed', 'En attente']].filter(([k]) => k !== b.status);
   return `<form method="post" action="/admin/rdv/${b.id}/statut" class="inline-actions">${csrfField(s)}<input type="hidden" name="back" value="${esc(back)}">
     ${opts.map(([k, l]) => `<button class="btn btn-xs" name="status" value="${k}">${l}</button>`).join('')}</form>`;
 }
@@ -158,6 +171,21 @@ const closureLabel = (c) =>
   `${c.date_from === c.date_to ? fmtDateNum(c.date_from) : `du ${fmtDateNum(c.date_from)} au ${fmtDateNum(c.date_to)}`}${c.start_time ? `, ${fmtHour(c.start_time)} – ${fmtHour(c.end_time)}` : ', journée entière'}`;
 
 // ------------------------------------------------------------------ Agenda semaine
+/** Icônes du bloc agenda : @ en ligne, ☎ téléphone, P espace pro, € acompte, ✓€ payé, ⓟ parking. */
+const agIcons = (b) => [
+  b.source === 'web' ? '<i class="agi agi-web" title="Réservé en ligne">@</i>' : b.source === 'pro' ? '<i class="agi agi-pro" title="Espace pro">PRO</i>' : '<i class="agi agi-tel" title="Pris par le centre">☎</i>',
+  b.deposit_status === 'paid' ? '<i class="agi agi-dep" title="Acompte payé">€</i>' : '',
+  b.payment_status === 'paid' ? '<i class="agi agi-paid" title="Payé">✓€</i>' : '',
+  b.status === 'arrived' ? '<i class="agi agi-park" title="Véhicule au parking">P</i>' : '',
+].join('');
+const agTip = (b) => [
+  `${b.start_time} – ${b.end_time}`,
+  `${b.last_name} ${b.first_name}`.trim(),
+  b.vehicle || '', b.plate || '',
+  `${b.service_name} · ${euros(b.price_cents)}${b.payment_status === 'paid' ? ' (payé)' : b.deposit_status === 'paid' ? ` (acompte ${euros(b.deposit_cents)} payé)` : ''}`,
+  b.phone || '', b.po_number ? `BC ${b.po_number}` : '', b.notes ? `« ${b.notes.slice(0, 80)} »` : '',
+].filter(Boolean).join('\n');
+
 export function agendaPage({ session, url, centerId, monday, days, lanes, step, today }) {
   // days: [{ date, periods:[{start,end}], closures:[], bookings:[{..., lane}] }]
   const allPeriods = days.flatMap((d) => d.periods);
@@ -185,8 +213,8 @@ export function agendaPage({ session, url, centerId, monday, days, lanes, step, 
           return cells;
         }).join('')}
         ${d.closures.map((c) => `<div class="ag-closed" style="grid-row:${c.start_time ? row(c.start_time) : 1} / ${c.start_time ? row(c.end_time) : rows + 1};grid-column:1 / -1"><span>${esc(c.reason || 'Fermé')}</span></div>`).join('')}
-        ${d.bookings.filter((b) => b.status !== 'cancelled').map((b) => `<a class="ag-bk ag-${b.status}${b.source === 'admin' ? ' ag-phone' : ''}${paidCls(b)}" title="${paid(b) ? `Acompte ${euros(b.deposit_cents)} payé` : ''}" href="/admin/rdv/${b.id}" style="grid-row:${row(b.start_time)} / ${row(b.end_time)};grid-column:${b.lane + 1}">
-          <strong>${b.start_time} ${esc(b.last_name)}</strong><span>${esc(b.service_name)}</span><span class="ag-plate">${esc(b.plate)}</span></a>`).join('')}
+        ${d.bookings.filter((b) => b.status !== 'cancelled').map((b) => `<a class="ag-bk ag-${b.status}${b.source === 'admin' ? ' ag-phone' : ''}${paidCls(b)}" data-tip="${esc(agTip(b))}" href="/admin/rdv/${b.id}" style="grid-row:${row(b.start_time)} / ${row(b.end_time)};grid-column:${b.col + 1};--svc:${esc(b.service_color || '#9aa3ad')}">
+          <strong>${agIcons(b)}${esc(b.last_name)} ${esc(b.first_name)}</strong><span>${esc(b.vehicle || b.service_name)}</span><span class="ag-plate">${esc(b.plate)} · ${euros(b.price_cents)}</span></a>`).join('')}
       </div>
     </div>`;
 
@@ -205,7 +233,7 @@ export function agendaPage({ session, url, centerId, monday, days, lanes, step, 
     <input type="date" name="semaine" value="${monday}" class="input-sm" data-autosubmit aria-label="Aller à la date">
   </form>
 </header>
-<p class="legend hide-mobile"><span class="lg lg-confirmed"></span>Confirmé (web) <span class="lg lg-paid"></span>Acompte payé <span class="lg lg-pending"></span>Acompte en attente <span class="lg lg-phone"></span>Pris par téléphone <span class="lg lg-done"></span>Effectué <span class="lg lg-no_show"></span>Absent <span class="lg lg-closed"></span>Fermeture · ${lanes} ligne${lanes > 1 ? 's' : ''} de contrôle · cliquez sur un créneau vide pour ajouter un RDV</p>
+<p class="legend hide-mobile"><span class="lg lg-confirmed"></span>Confirmé (web) <i class="agi agi-web">@</i> en ligne <i class="agi agi-tel">☎</i> centre <i class="agi agi-pro">PRO</i> espace pro <i class="agi agi-park">P</i> parking <i class="agi agi-paid">✓€</i> payé <span class="lg lg-paid"></span>Acompte payé <span class="lg lg-pending"></span>Acompte en attente <span class="lg lg-phone"></span>Pris par téléphone <span class="lg lg-done"></span>Effectué <span class="lg lg-no_show"></span>Absent <span class="lg lg-closed"></span>Fermeture · ${lanes} ligne${lanes > 1 ? 's' : ''} de contrôle · cliquez sur un créneau vide pour ajouter un RDV</p>
 <div class="agenda" style="--rows:${rows}">
   <div class="ag-times">
     <div class="ag-day-head"></div>
@@ -231,7 +259,7 @@ export function agendaPage({ session, url, centerId, monday, days, lanes, step, 
       ${d.closures.filter((c) => c.start_time).map((c) => `<p class="ag-mclosed">${icon('ban')} ${fmtHour(c.start_time)}–${fmtHour(c.end_time)} · ${esc(c.reason || 'Indisponible')}</p>`).join('')}
       ${list.length ? `<ul class="ag-mlist">${list.map((b) => `<li><a class="ag-mitem ag-${b.status}${b.source === 'admin' ? ' ag-phone' : ''}${paidCls(b)}" href="/admin/rdv/${b.id}">
         <span class="ag-mtime">${b.start_time}<small>${b.end_time}</small></span>
-        <span class="ag-minfo"><strong>${esc(b.last_name)} ${esc(b.first_name)}</strong><small>${esc(b.service_name)} · <span class="plate">${esc(b.plate) || '—'}</span></small></span>
+        <span class="ag-minfo"><strong>${agIcons(b)}${esc(b.last_name)} ${esc(b.first_name)}</strong><small>${esc(b.vehicle || b.service_name)} · <span class="plate">${esc(b.plate) || '—'}</span> · ${euros(b.price_cents)}</small></span>
         <span class="ag-mbadges">${statusBadge(b.status)}${paidChip(b)}</span></a></li>`).join('')}</ul>` : `<p class="empty">${d.periods.length && !closedAll ? 'Aucun rendez-vous.' : ''}</p>`}
       ${d.periods.length && !closedAll ? `<a class="btn btn-block ag-madd" href="/admin/rdv/nouveau?centre=${centerId}&date=${d.date}">${icon('plus')} Ajouter un RDV ce jour</a>` : ''}
     </section>`;
@@ -281,45 +309,95 @@ ${pages > 1 ? `<nav class="pager">${Array.from({ length: pages }, (_, i) => i + 
 }
 
 // ------------------------------------------------------------------ Fiche RDV
-export function bookingFormPage({ session, url, b, services, error, isNew }) {
+/** Prestations groupées par catégorie, avec couleur, prix et durée (data-* lus par admin.js). */
+function serviceOptions(services, selected) {
+  const groups = new Map();
+  for (const s of services) {
+    const cat = s.category || 'Autres';
+    if (!groups.has(cat)) groups.set(cat, []);
+    groups.get(cat).push(s);
+  }
+  return [...groups].map(([cat, list]) => `<optgroup label="${esc(cat)}">${list.map((s) => `<option value="${s.id}" data-price="${(s.price_cents / 100).toFixed(2).replace('.', ',')}" data-duration="${s.duration_min}" data-color="${esc(s.color || '#9aa3ad')}"${selected === s.id ? ' selected' : ''}>${esc(s.name)} — ${euros(s.price_cents)} · ${s.duration_min} min${s.visibility === 'admin' ? ' · admin' : s.visibility === 'pro' ? ' · pro' : ''}${s.active ? '' : ' (désactivée)'}</option>`).join('')}</optgroup>`).join('');
+}
+
+const PRESENCE = [['no_show', 'Pas venu'], ['confirmed', 'En attente'], ['arrived', 'Parking'], ['done', 'Venu']];
+
+export function bookingFormPage({ session, url, b, services, error, isNew, client = null, lanes = 1 }) {
+  const svc = services.find((s) => s.id === b.service_id) || services[0];
+  const endDefault = b.end_time || (b.start_time && svc ? fromMin(toMin(b.start_time) + svc.duration_min) : '');
+  const presence = PRESENCE.some(([k]) => k === b.status) ? b.status : 'confirmed';
   const body = `
 <header class="page-head">
   <div>
     <p class="muted"><a href="/admin/agenda?centre=${esc(b.center_id || centerList[0].id)}${b.date ? `&semaine=${b.date}` : ''}">${icon('chevronL', 'ic ic-sm')} Agenda</a></p>
     <h1>${isNew ? 'Nouveau rendez-vous' : `Rendez-vous ${esc(b.ref)}`}</h1>
-    ${isNew ? '' : `<p class="muted">${b.gcal_error ? `<span class="badge badge-warn" title="${esc(b.gcal_error)}">Google Agenda : échec</span> · ` : b.gcal_synced_at ? '<span class="badge badge-done">Dans Google Agenda</span> · ' : ''}${statusBadge(b.status)}${paidChip(b)} · créé le ${esc(new Date(b.created_at + 'Z').toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }))} · ${b.source === 'admin' ? 'saisi par le centre' : 'réservé en ligne'}</p>`}
+    ${isNew ? '' : `<p class="muted">${b.gcal_error ? `<span class="badge badge-warn" title="${esc(b.gcal_error)}">Google Agenda : échec</span> · ` : b.gcal_synced_at ? '<span class="badge badge-done">Dans Google Agenda</span> · ' : ''}${statusBadge(b.status)}${paidChip(b)} · créé le ${esc(new Date(b.created_at + 'Z').toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }))} · ${SOURCE[b.source] || 'réservé en ligne'}</p>`}
   </div>
   ${isNew ? '' : `<a class="btn" href="/rendez-vous/gerer/${esc(b.token)}" target="_blank">${icon('external')} Page client</a>`}
 </header>
 ${error ? `<div class="flash flash-err" role="alert">${icon('alert')} ${esc(error)}</div>` : ''}
-<form method="post" class="panel form-panel" action="${isNew ? '/admin/rdv/nouveau' : `/admin/rdv/${b.id}`}">
+<form method="post" class="panel form-panel rdv-form" action="${isNew ? '/admin/rdv/nouveau' : `/admin/rdv/${b.id}`}" id="rdv-form">
   ${csrfField(session)}
-  <h2 class="form-section">Créneau</h2>
-  <div class="form-grid form-grid-4">
-    <label class="field"><span>Centre</span>${centerSelect('centre', b.center_id)}</label>
-    <label class="field"><span>Prestation</span><select name="prestation" required>${services.map((s) => `<option value="${s.id}"${b.service_id === s.id ? ' selected' : ''}>${esc(s.name)} (${s.duration_min} min · ${euros(s.price_cents)})${s.active ? '' : ' — désactivée'}</option>`).join('')}</select></label>
-    <label class="field"><span>Date</span><input type="date" name="date" value="${esc(b.date)}" required></label>
-    <label class="field"><span>Heure</span><input type="time" name="time" value="${esc(b.start_time)}" step="300" required></label>
+  <input type="hidden" name="client_id" value="${esc(b.client_id || '')}" id="client-id">
+  <div class="rdv-grid">
+    <div class="rdv-col">
+      <h2 class="form-section">Créneau et prestation</h2>
+      <div class="form-grid form-grid-3">
+        <label class="field"><span>Date</span><input type="date" name="date" value="${esc(b.date)}" required></label>
+        <label class="field"><span>De</span><input type="time" name="time" value="${esc(b.start_time)}" step="300" required id="f-start"></label>
+        <label class="field"><span>À</span><input type="time" name="end" value="${esc(endDefault)}" step="300" id="f-end"></label>
+      </div>
+      <label class="field svc-field" style="--svc:${esc(svc?.color || '#9aa3ad')}"><span>Prestation</span><select name="prestation" required id="f-service">${serviceOptions(services, b.service_id)}</select></label>
+      <div class="form-grid form-grid-2">
+        <label class="field"${centerList.length > 1 ? '' : ' hidden'}><span>Centre</span>${centerSelect('centre', b.center_id)}</label>
+        <label class="field"><span>Ligne destinée</span><select name="lane"><option value="">Automatique</option>${Array.from({ length: lanes }, (_, i) => `<option value="${i + 1}"${Number(b.lane) === i + 1 ? ' selected' : ''}>Ligne ${i + 1}</option>`).join('')}</select></label>
+      </div>
+      <h2 class="form-section">Véhicule</h2>
+      <div class="vehicle-chips" id="vehicle-chips" hidden></div>
+      <div class="form-grid form-grid-2">
+        <label class="field"><span>Immatriculation</span><input name="plate" value="${esc(b.plate)}" maxlength="12" class="input-plate" id="f-plate"></label>
+        <label class="field"><span>Énergie</span><select name="fuel" id="f-fuel"><option value="">—</option>${FUELS.map((f) => `<option${b.fuel === f ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
+        <label class="field field-span-2"><span>Marque / modèle</span><input name="vehicle" value="${esc(b.vehicle)}" maxlength="80" id="f-vehicle"></label>
+        <label class="field field-span-2"><span>Commentaire</span><textarea name="notes" rows="3" maxlength="500">${esc(b.notes)}</textarea></label>
+      </div>
+      <label class="check"><input type="checkbox" name="force" value="1"> Forcer même si le créneau est complet ou hors horaires</label>
+    </div>
+
+    <div class="rdv-col">
+      <div class="tabs tabs-inline" role="tablist">
+        <button type="button" role="tab" class="tab" aria-selected="true" data-tab="infos">Informations client</button>
+        <button type="button" role="tab" class="tab" aria-selected="false" data-tab="histo">Historique client <span class="tab-count" id="histo-count"${client?.count ? '' : ' hidden'}>${client?.count || ''}</span></button>
+      </div>
+      <div data-panel="infos">
+        <div class="client-search">
+          <label class="field"><span>Avec</span><input type="search" id="client-q" placeholder="Rechercher : nom, prénom, téléphone, e-mail ou immatriculation" autocomplete="off" value="${client ? esc(`${client.last_name} ${client.first_name}`.trim()) : ''}"></label>
+          <div class="client-results" id="client-results" hidden></div>
+          <p class="small muted" id="client-badge">${client ? clientBadge(client) : 'Nouveau client : remplissez les champs ci-dessous, la fiche sera créée à l’enregistrement.'}</p>
+        </div>
+        <div class="form-grid form-grid-2">
+          <label class="field"><span>Nom</span><input name="last_name" value="${esc(b.last_name)}" required maxlength="60" id="f-last"></label>
+          <label class="field"><span>Prénom</span><input name="first_name" value="${esc(b.first_name)}" maxlength="60" id="f-first"></label>
+          <label class="field"><span>Mobile</span><input name="phone" type="tel" value="${esc(b.phone)}" maxlength="20" id="f-phone"></label>
+          <label class="field"><span>E-mail</span><input name="email" type="email" value="${esc(b.email)}" maxlength="120" id="f-email"></label>
+        </div>
+      </div>
+      <div data-panel="histo" hidden><div id="histo">${client ? historyHtml(client) : '<p class="empty">Sélectionnez un client pour voir son historique.</p>'}</div></div>
+    </div>
   </div>
-  <label class="check"><input type="checkbox" name="force" value="1"> Forcer même si le créneau est complet ou hors horaires</label>
-  ${isNew ? '' : `<div class="form-grid form-grid-4">
-    <label class="field"><span>Statut</span><select name="status">${Object.entries(STATUS).map(([k, l]) => `<option value="${k}"${b.status === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-    <label class="field"><span>Prix facturé (€)</span><input name="price" inputmode="decimal" value="${(b.price_cents / 100).toFixed(2).replace('.', ',')}"></label>
-  </div>`}
-  <h2 class="form-section">Client et véhicule</h2>
-  <div class="form-grid form-grid-3">
-    <label class="field"><span>Nom</span><input name="last_name" value="${esc(b.last_name)}" required maxlength="60"></label>
-    <label class="field"><span>Prénom</span><input name="first_name" value="${esc(b.first_name)}" maxlength="60"></label>
-    <label class="field"><span>Téléphone</span><input name="phone" type="tel" value="${esc(b.phone)}" maxlength="20"></label>
-    <label class="field"><span>E-mail</span><input name="email" type="email" value="${esc(b.email)}" maxlength="120"></label>
-    <label class="field"><span>Immatriculation</span><input name="plate" value="${esc(b.plate)}" maxlength="12" class="input-plate"></label>
-    <label class="field"><span>Énergie</span><select name="fuel"><option value="">—</option>${FUELS.map((f) => `<option${b.fuel === f ? ' selected' : ''}>${f}</option>`).join('')}</select></label>
-    <label class="field field-span-3"><span>Marque / modèle</span><input name="vehicle" value="${esc(b.vehicle)}" maxlength="80"></label>
-    <label class="field field-span-3"><span>Notes internes</span><textarea name="notes" rows="3" maxlength="500">${esc(b.notes)}</textarea></label>
-  </div>
-  <div class="form-actions">
-    <button class="btn btn-primary" type="submit">${isNew ? 'Créer le rendez-vous' : 'Enregistrer'}</button>
-    <a class="btn" href="/admin/agenda?centre=${esc(b.center_id || centerList[0].id)}">Retour</a>
+
+  <div class="rdv-bar">
+    <label class="field"><span>Statut de paiement</span><select name="payment_status"><option value="unpaid"${b.payment_status !== 'paid' ? ' selected' : ''}>Non payé</option><option value="paid"${b.payment_status === 'paid' ? ' selected' : ''}>Payé</option></select></label>
+    <label class="field"><span>Prix (€)</span><input name="price" inputmode="decimal" value="${b.price_cents ? (b.price_cents / 100).toFixed(2).replace('.', ',') : (svc ? (svc.price_cents / 100).toFixed(2).replace('.', ',') : '')}" id="f-price" required></label>
+    <label class="field"><span>Code promo</span><input name="promo_code" value="${esc(b.promo_code || '')}" maxlength="30"></label>
+    <label class="field"><span>Bon de commande</span><input name="po_number" value="${esc(b.po_number || '')}" maxlength="40"></label>
+    <fieldset class="presence"><legend class="sr">Présence</legend>
+      ${PRESENCE.map(([k, l]) => `<label class="pres pres-${k}"><input type="radio" name="status" value="${k}"${presence === k ? ' checked' : ''}><span>${k === presence ? icon('check', 'ic ic-sm') : ''}${l}</span></label>`).join('')}
+      ${isNew ? '' : `<label class="pres pres-cancelled"><input type="radio" name="status" value="cancelled"${b.status === 'cancelled' ? ' checked' : ''}><span>Annulé</span></label>`}
+    </fieldset>
+    <div class="form-actions rdv-actions">
+      <a class="btn" href="/admin/agenda?centre=${esc(b.center_id || centerList[0].id)}${b.date ? `&semaine=${b.date}` : ''}">Annuler</a>
+      <button class="btn btn-primary" type="submit">Enregistrer</button>
+    </div>
   </div>
 </form>
 ${isNew || !b.deposit_status ? '' : `<section class="panel mail-panel deposit-panel">
@@ -418,16 +496,19 @@ export function servicesPage({ session, url, services }) {
 <form method="post" class="panel panel-flush" action="/admin/tarifs">
   ${csrfField(session)}
   <div class="table-wrap"><table class="table svc table-stack">
-    <thead><tr><th>Ordre</th><th>Prestation</th><th>Prix TTC (€)</th><th>Durée</th><th>En ligne</th></tr></thead>
+    <thead><tr><th>Ordre</th><th>Prestation</th><th>Catégorie / couleur</th><th>Prix TTC (€)</th><th>Durée</th><th>Visible par</th><th>Active</th></tr></thead>
     <tbody>${services.map((s) => `<tr>
       <td data-label="Ordre d’affichage"><input type="number" name="${s.id}__sort" value="${s.sort}" class="input-xs" min="0" max="99"></td>
       <td class="td-main"><input name="${s.id}__name" value="${esc(s.name)}" maxlength="60" required class="input-strong"><textarea name="${s.id}__description" rows="2" maxlength="240">${esc(s.description)}</textarea><small class="muted">Code : ${esc(s.id)}</small></td>
+      <td data-label="Catégorie"><input name="${s.id}__category" value="${esc(s.category || '')}" list="cats" maxlength="60" class="input-cat"> <input type="color" name="${s.id}__color" value="${esc(s.color || '#9aa3ad')}" class="input-color" aria-label="Couleur"></td>
       <td data-label="Prix TTC (€)"><input name="${s.id}__price" value="${(s.price_cents / 100).toFixed(2).replace('.', ',')}" inputmode="decimal" class="input-sm" required></td>
       <td data-label="Durée"><select name="${s.id}__duration">${durations.map((d) => `<option value="${d}"${s.duration_min === d ? ' selected' : ''}>${d} min</option>`).join('')}</select></td>
-      <td data-label="Réservable en ligne"><label class="switch switch-sm"><input type="checkbox" name="${s.id}__active" value="1"${s.active ? ' checked' : ''}><span class="sr">Active</span></label></td>
+      <td data-label="Visible par"><select name="${s.id}__visibility">${Object.entries(VISIBILITY).map(([k, l]) => `<option value="${k}"${(s.visibility || 'public') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></td>
+      <td data-label="Active"><label class="switch switch-sm"><input type="checkbox" name="${s.id}__active" value="1"${s.active ? ' checked' : ''}><span class="sr">Active</span></label></td>
     </tr>`).join('')}</tbody>
   </table></div>
-  <div class="form-actions form-actions-pad"><button class="btn btn-primary" type="submit">Enregistrer les tarifs</button></div>
+  <datalist id="cats">${CATEGORIES.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+  <div class="form-actions form-actions-pad"><button class="btn btn-primary" type="submit">Enregistrer les tarifs</button><span class="small muted">« Pros + admin » : tarifs négociés visibles dans l’espace pro (ex. contrôle Renault). « Admin uniquement » : offres saisies par le centre (ex. offre exceptionnelle).</span></div>
 </form>
 <form method="post" class="panel form-panel" action="/admin/tarifs/ajouter">
   ${csrfField(session)}
@@ -437,6 +518,9 @@ export function servicesPage({ session, url, services }) {
     <label class="field"><span>Prix TTC (€)</span><input name="price" required inputmode="decimal" placeholder="79,00"></label>
     <label class="field"><span>Durée</span><select name="duration">${durations.map((d) => `<option value="${d}"${d === 45 ? ' selected' : ''}>${d} min</option>`).join('')}</select></label>
     <label class="field"><span>Description</span><input name="description" maxlength="240"></label>
+    <label class="field"><span>Catégorie</span><input name="category" list="cats" value="Contrôle technique périodique" maxlength="60"></label>
+    <label class="field"><span>Couleur</span><input type="color" name="color" value="#e8d44d" class="input-color"></label>
+    <label class="field"><span>Visible par</span><select name="visibility">${Object.entries(VISIBILITY).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label>
   </div>
   <div class="form-actions"><button class="btn" type="submit">${icon('plus')} Ajouter</button></div>
 </form>`;
@@ -607,8 +691,11 @@ export function depositPage({ session, url, settings, stripe, stats }) {
 <form method="post" class="panel form-panel">
   ${csrfField(session)}
   <header class="panel-head"><h2>Réglages</h2>${active ? `<span class="badge badge-done">Actif${stripe.test ? ' (mode test)' : ''}</span>` : settings.enabled ? '<span class="badge badge-warn">En attente de Stripe</span>' : '<span class="badge badge-cancelled">Désactivé</span>'}</header>
-  <label class="switch"><input type="checkbox" name="enabled" value="1"${settings.enabled ? ' checked' : ''}><span>Acompte obligatoire pour réserver en ligne</span></label>
+  <label class="switch"><input type="checkbox" name="enabled" value="1"${settings.enabled ? ' checked' : ''}><span>Acompte en ligne activé</span></label>
   <div class="form-grid form-grid-3" style="margin-top:14px">
+    <label class="field"><span>Particuliers : acompte demandé</span><select name="mode"><option value="over_limit"${settings.mode === 'over_limit' ? ' selected' : ''}>au-delà d’un nombre de RDV à venir</option><option value="always"${settings.mode === 'always' ? ' selected' : ''}>à chaque rendez-vous</option></select></label>
+    <label class="field"><span>Nombre de RDV à venir sans acompte</span><input type="number" name="limit" min="1" max="20" value="${settings.limit}"></label>
+    <div class="field"><span>Professionnels</span><p class="small muted" style="margin:8px 0 0">Jamais d’acompte, nombre de RDV illimité (fiche client « Professionnel »).</p></div>
     <label class="field"><span>Montant de l’acompte (€)</span><input name="amount" inputmode="decimal" value="${(settings.cents / 100).toFixed(2).replace('.', ',')}" required></label>
     <label class="field"><span>Remboursé si annulation au moins</span><select name="refund_hours">${[0, 12, 24, 48, 72].map((h) => `<option value="${h}"${settings.refundHours === h ? ' selected' : ''}>${h ? `${h} h avant le RDV` : 'jusqu’à l’heure du RDV'}</option>`).join('')}</select></label>
   </div>
@@ -634,4 +721,67 @@ export function depositPage({ session, url, settings, stripe, stats }) {
   </ol>`}
 </section>`;
   return adminLayout({ title: 'Acompte en ligne', active: '/admin/acompte', body, session, url });
+}
+
+// ------------------------------------------------------------------ Clients
+export function clientsPage({ session, url, rows, q, type }) {
+  const body = `
+<header class="page-head">
+  <div><h1>Clients</h1><p class="muted">${rows.length} fiche${rows.length > 1 ? 's' : ''}${rows.length === 200 ? ' (200 premières)' : ''} · créées automatiquement à chaque rendez-vous</p></div>
+  <div class="head-actions"><a class="btn" href="/admin/clients/nouveau?type=pro">${icon('plus')} Client pro</a><a class="btn btn-primary" href="/admin/rdv/nouveau">${icon('plus')} Nouveau RDV</a></div>
+</header>
+<form class="filters panel filters-clients" method="get">
+  <label class="field"><span>Recherche</span><input name="q" value="${esc(q)}" placeholder="Nom, société, téléphone, e-mail, immatriculation"></label>
+  <label class="field"><span>Type</span><select name="type"><option value="">Tous</option>${Object.entries(CLIENT_TYPES).map(([k, l]) => `<option value="${k}"${type === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+  <div class="filters-actions"><button class="btn btn-primary" type="submit">Filtrer</button><a class="btn" href="/admin/clients">Réinitialiser</a></div>
+</form>
+<section class="panel panel-flush">
+  ${rows.length ? `<div class="table-wrap"><table class="table table-stack">
+    <thead><tr><th>Client</th><th>Contact</th><th>Véhicules</th><th class="num">RDV</th><th>Dernier passage</th></tr></thead>
+    <tbody>${rows.map((c) => `<tr class="row-link" data-href="/admin/clients/${c.id}">
+      <td class="td-main"><a href="/admin/clients/${c.id}"><strong>${esc(c.company || `${c.last_name} ${c.first_name}`)}</strong></a>${c.type === 'pro' ? ' <span class="badge badge-pro">PRO</span>' : ''}${c.pro_access ? ' <span class="badge badge-done">accès en ligne</span>' : ''}${c.company ? `<br><small class="muted">${esc(`${c.last_name} ${c.first_name}`)}</small>` : ''}</td>
+      <td data-label="Contact">${esc(c.phone)}<br><small class="muted">${esc(c.email)}</small></td>
+      <td data-label="Véhicules">${(c.plates || '').split(',').filter(Boolean).slice(0, 4).map((p) => `<span class="plate">${esc(p)}</span>`).join(' ')}</td>
+      <td class="num" data-label="RDV">${c.n}${c.noshow ? ` <small class="txt-err">(${c.noshow} abs.)</small>` : ''}</td>
+      <td data-label="Dernier passage">${c.last ? fmtDateNum(c.last) : '—'}</td>
+    </tr>`).join('')}</tbody></table></div>` : '<p class="empty">Aucun client trouvé.</p>'}
+</section>`;
+  return adminLayout({ title: 'Clients', active: '/admin/clients', body, session, url });
+}
+
+export function clientPage({ session, url, c, summary, history, password }) {
+  const isNew = !c.id;
+  const body = `
+<header class="page-head">
+  <div><p class="muted"><a href="/admin/clients">${icon('chevronL', 'ic ic-sm')} Clients</a></p>
+    <h1>${isNew ? 'Nouveau client' : esc(c.company || `${c.last_name} ${c.first_name}`)} ${c.type === 'pro' ? '<span class="badge badge-pro">PRO</span>' : ''}</h1>
+    ${summary ? `<p class="muted">${summary.count} RDV · ${summary.done} effectué${summary.done > 1 ? 's' : ''}${summary.noshow ? ` · <strong class="txt-err">${summary.noshow} absence${summary.noshow > 1 ? 's' : ''}</strong>` : ''}${summary.last ? ` · dernier passage le ${fmtDateNum(summary.last)}` : ''}</p>` : ''}</div>
+  ${isNew ? '' : `<a class="btn btn-primary" href="/admin/rdv/nouveau?client=${c.id}">${icon('plus')} Nouveau RDV pour ce client</a>`}
+</header>
+${password ? `<div class="flash flash-ok" role="status">${icon('check')} <span>Accès espace pro créé. Communiquez au client : <strong>${esc(c.email)}</strong> / mot de passe <code class="pw">${esc(password)}</code> — adresse : <code>${esc(site.baseUrl)}/pro</code>. Ce mot de passe ne sera plus affiché.</span></div>` : ''}
+<div class="grid-2">
+  <form method="post" action="/admin/clients/${c.id || 'nouveau'}" class="panel form-panel">
+    ${csrfField(session)}
+    <h2 class="form-section">Fiche</h2>
+    <div class="form-grid form-grid-2">
+      <label class="field"><span>Type de client</span><select name="type" id="c-type">${Object.entries(CLIENT_TYPES).map(([k, l]) => `<option value="${k}"${c.type === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label class="field"><span>Société</span><input name="company" value="${esc(c.company)}" maxlength="80" placeholder="Garage, concession, flotte…"></label>
+      <label class="field"><span>Nom</span><input name="last_name" value="${esc(c.last_name)}" maxlength="60"></label>
+      <label class="field"><span>Prénom</span><input name="first_name" value="${esc(c.first_name)}" maxlength="60"></label>
+      <label class="field"><span>Mobile</span><input name="phone" type="tel" value="${esc(c.phone)}" maxlength="20"></label>
+      <label class="field"><span>E-mail</span><input name="email" type="email" value="${esc(c.email)}" maxlength="120"></label>
+      <label class="field field-span-2"><span>Adresse</span><input name="address" value="${esc(c.address)}" maxlength="200"></label>
+      <label class="field field-span-2"><span>Notes internes</span><textarea name="notes" rows="3" maxlength="1000">${esc(c.notes)}</textarea></label>
+    </div>
+    <label class="check"><input type="checkbox" name="deposit_exempt" value="1"${c.deposit_exempt ? ' checked' : ''}> Jamais d’acompte pour ce client (client de confiance)</label>
+    <div class="pro-box">
+      <h2 class="form-section">Espace pro en ligne</h2>
+      <label class="switch"><input type="checkbox" name="pro_access" value="1"${c.pro_access ? ' checked' : ''}><span>Accès à l’espace pro (réservation illimitée, sans acompte)</span></label>
+      ${c.pro_access ? `<label class="check" style="margin-top:10px"><input type="checkbox" name="new_password" value="1"> Générer un nouveau mot de passe</label>` : '<p class="small muted">Le type doit être « Professionnel » et l’e-mail renseigné : un mot de passe provisoire sera généré à l’enregistrement.</p>'}
+    </div>
+    <div class="form-actions"><button class="btn btn-primary" type="submit">Enregistrer</button></div>
+  </form>
+  <section class="panel">${summary ? historyHtml({ ...summary, history }) : '<p class="empty">L’historique apparaîtra après le premier rendez-vous.</p>'}</section>
+</div>`;
+  return adminLayout({ title: isNew ? 'Nouveau client' : (c.company || c.last_name || 'Client'), active: '/admin/clients', body, session, url });
 }

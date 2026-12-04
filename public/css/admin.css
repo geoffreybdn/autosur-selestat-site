@@ -385,3 +385,82 @@ code { font-size: .85em; background: #f1efe9; padding: 1px 5px; border-radius: 4
 .lg-pending { background: #fff7e6; border-left: 3px dashed #d97706; }
 .ag-mbadges { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
 .ag-mbadges .chip-paid { margin: 0; }
+
+/* ---------- Formulaire RDV (modèle centre) ---------- */
+.rdv-grid { display: grid; grid-template-columns: 1fr 1.1fr; gap: 28px; }
+.form-grid-2 { grid-template-columns: repeat(2, 1fr); }
+.field-span-2 { grid-column: span 2; }
+.svc-field select { border-left: 6px solid var(--svc, #9aa3ad); font-weight: 600; }
+.svc-field { margin-bottom: 14px; }
+.tabs-inline { margin-bottom: 14px; }
+.tabs-inline .tab { flex: 1; padding: 10px 12px; border: 0; background: none; font: 600 .95rem var(--font); color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.tabs-inline .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--blue); }
+.client-search { position: relative; margin-bottom: 14px; }
+.client-search input[type="search"] { font-size: 1rem; }
+.client-results { position: absolute; left: 0; right: 0; top: 100%; z-index: 20; background: #fff; border: 1px solid var(--line-2); border-radius: 0 0 8px 8px; box-shadow: 0 12px 28px -10px rgba(0,0,0,.25); max-height: 340px; overflow: auto; }
+.cr-item { display: grid; width: 100%; text-align: left; padding: 10px 14px; background: #fff; border: 0; border-bottom: 1px solid var(--line); cursor: pointer; font: inherit; color: var(--ink); gap: 2px; }
+.cr-item:hover, .cr-item:focus { background: #eef3fd; outline: none; }
+.cr-item small { color: var(--muted); }
+.cr-plates { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 2px; }
+.cr-empty { margin: 0; padding: 12px 14px; color: var(--muted); font-size: .9rem; }
+#client-badge { margin: 6px 0 0; }
+.vehicle-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 12px; }
+.veh-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--line-2); border-radius: 99px; background: #fff; cursor: pointer; font: 500 .85rem var(--font); color: var(--ink); }
+.veh-chip.is-on { border-color: var(--blue); background: var(--blue-soft); }
+.veh-chip small { color: var(--muted); }
+.veh-new { border-style: dashed; color: var(--muted); }
+.veh-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; font-size: .9rem; }
+.histo-table td { vertical-align: middle; }
+.rdv-bar { display: grid; grid-template-columns: 150px 110px 130px 150px 1fr auto; gap: 12px; align-items: end; margin: 20px -22px -20px; padding: 16px 22px; background: #e8eefb; border-top: 1px solid #cfdaf3; border-radius: 0 0 8px 8px; }
+.presence { display: flex; border: 0; padding: 0; margin: 0; justify-self: center; }
+.pres { cursor: pointer; }
+.pres input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.pres span { display: inline-flex; align-items: center; gap: 5px; padding: 9px 14px; background: #fff; border: 1px solid var(--line-2); margin-left: -1px; font-weight: 600; font-size: .9rem; white-space: nowrap; }
+.pres:first-of-type span { border-radius: 99px 0 0 99px; margin-left: 0; }
+.pres:last-of-type span { border-radius: 0 99px 99px 0; }
+.pres.is-on span { background: #fde7c0; border-color: #f0b75a; color: #8a4b00; }
+.pres-no_show.is-on span { background: var(--err-soft); border-color: #eab0a3; color: var(--err); }
+.pres-arrived.is-on span { background: #fff3b0; border-color: #e3c84c; color: #6b5800; }
+.pres-done.is-on span { background: var(--ok-soft); border-color: #9fd1b2; color: var(--ok); }
+.pres-cancelled.is-on span { background: #eceae5; color: var(--muted); }
+.pres input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rdv-actions { margin: 0; }
+.badge-pro { background: var(--ink); color: #fff; }
+.badge-arrived { background: #fff3b0; color: #6b5800; }
+.pro-box { margin: 18px 0 6px; padding: 14px 16px; border: 1px dashed var(--line-2); border-radius: 8px; background: #faf9f6; }
+.pro-box .form-section { margin-top: 0 !important; padding-top: 0 !important; border: 0 !important; }
+code.pw { font-size: 1.05rem; background: #fff; padding: 2px 8px; }
+.input-cat { width: 100%; margin-bottom: 6px; }
+.input-color { width: 44px; min-height: 34px; padding: 2px; cursor: pointer; }
+.svc td:nth-child(2) { min-width: 240px; }
+.filters-clients { grid-template-columns: 2fr 1fr auto; }
+
+/* ---------- Agenda : icônes et infobulle ---------- */
+.ag-bk { border-left-color: var(--svc, var(--blue)); }
+.ag-bk.ag-confirmed:not(.is-paid):not(.ag-phone) { background: #fff8c2; border-left-color: var(--svc, #c9a800); }
+.ag-arrived { background: #ffe680; border-left-color: #b38f00; }
+.agi { display: inline-block; font-style: normal; font-size: .68rem; font-weight: 700; line-height: 1; padding: 2px 3px; margin-right: 3px; border-radius: 3px; vertical-align: 1px; color: #fff; background: #4a5568; }
+.agi-web { background: #1d4ed8; }
+.agi-tel { background: #7c3aed; }
+.agi-pro { background: var(--ink); }
+.agi-dep { background: #0e7490; }
+.agi-paid { background: var(--ok); }
+.agi-park { background: #b38f00; }
+.ag-bk.is-paid strong::before { content: none; }
+.legend .agi { margin-right: 0; }
+.ag-tip { position: fixed; z-index: 100; max-width: 260px; padding: 10px 12px; background: #1f2633; color: #fff; border-radius: 8px; font-size: .82rem; line-height: 1.45; white-space: pre-line; box-shadow: 0 10px 24px rgba(0,0,0,.3); pointer-events: none; }
+.ag-tip::first-line { font-weight: 700; }
+
+@media (max-width: 1100px) {
+  .rdv-bar { grid-template-columns: repeat(4, 1fr); }
+  .presence, .rdv-actions { grid-column: 1 / -1; justify-self: stretch; }
+  .presence .pres { flex: 1; } .presence .pres span { width: 100%; justify-content: center; }
+}
+@media (max-width: 820px) {
+  .rdv-grid { grid-template-columns: 1fr; gap: 8px; }
+  .form-grid-2 { grid-template-columns: 1fr 1fr; }
+  .rdv-bar { grid-template-columns: 1fr 1fr; margin: 16px -14px -14px; padding: 14px; }
+  .rdv-grid > .rdv-col:nth-child(2) { order: -1; }
+  .pres span { padding: 10px 8px; font-size: .82rem; }
+  .filters-clients { grid-template-columns: 1fr; }
+}

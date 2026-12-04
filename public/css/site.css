@@ -506,3 +506,15 @@ picture img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .confirm-icon-wait { background: #d97706; }
 .confirm-icon-off { background: #8a9099; }
 .confirm-actions form { margin: 0; }
+
+/* Espace pro */
+.pro-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+.pro-head form { margin: 0; }
+.pro-list { display: grid; gap: 10px; }
+.pro-card { display: grid; grid-template-columns: 1.4fr 1fr auto; gap: 16px; align-items: center; background: var(--white); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); padding: 14px 18px; }
+.pro-actions { display: flex; gap: 10px; align-items: center; }
+.pro-actions form { margin: 0; }
+.tag-st { font-size: .82rem; font-weight: 700; padding: 3px 10px; border-radius: 99px; background: var(--paper); }
+.plate-pub { display: inline-block; font-weight: 700; letter-spacing: .05em; padding: 1px 7px; border: 1px solid var(--line-2); border-left: 4px solid #1e3a8a; border-radius: 3px; font-size: .9rem; background: #fff; }
+.pro-login form { margin-top: 10px; }
+@media (max-width: 760px) { .pro-card { grid-template-columns: 1fr; } }
